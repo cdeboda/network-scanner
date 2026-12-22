@@ -137,7 +137,7 @@ def web(ip, port, secure, timeout):
             conn.connect()
             if secure and not result["cert"]:
                 result["cert"] = cert_subject(conn.sock.getpeercert(True) or b"")
-            conn.request("GET", path, headers={"User-Agent": "Mozilla/5.0 PingSweep",
+            conn.request("GET", path, headers={"User-Agent": "Mozilla/5.0 NetworkScanner",
                                                "Accept": "text/html,*/*", "Connection": "close"})
             resp = conn.getresponse()
             result["server"] = result["server"] or clean(resp.getheader("Server"))
@@ -259,3 +259,123 @@ def dns_name(ip):
         return "" if name == ip else clean(name)
     except (OSError, UnicodeError):
         return ""
+
+
+# Services whose advertised name is one a person chose, most useful first.
+NAMED_SERVICES = ("_googlecast._tcp.local", "_airplay._tcp.local", "_sonos._tcp.local", "_ipp._tcp.local",
+                  "_printer._tcp.local", "_hap._tcp.local", "_androidtvremote2._tcp.local",
+                  "_spotify-connect._tcp.local", "_raop._tcp.local")
+
+
+def _dns_labels(data, pos):
+    """Read a DNS name. Returns (labels, position after it)."""
+    labels, end = [], None
+    for _ in range(64):  # also stops names that point at themselves
+        size = data[pos]
+        if size & 0xC0 == 0xC0:
+            end = pos + 2 if end is None else end
+            pos = (size & 0x3F) << 8 | data[pos + 1]
+        elif size == 0:
+            return labels, pos + 1 if end is None else end
+        else:
+            labels.append(data[pos + 1:pos + 1 + size].decode("utf-8", "replace"))
+            pos += 1 + size
+    raise ValueError("bad DNS name")
+
+
+def announced(ip, timeout, port=5353):
+    """Ask a device directly for its Bonjour (mDNS) names.
+
+    Returns {"host", "name", "services"}. The question goes only to this device.
+    """
+    result = {"host": "", "name": "", "services": ""}
+    reverse = ".".join(reversed(ip.split("."))) + ".in-addr.arpa"
+    query = struct.pack(">HHHHHH", 0x5053, 0, 1 + len(NAMED_SERVICES), 0, 0, 0)
+    for name in (reverse,) + NAMED_SERVICES:
+        query += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"
+        query += struct.pack(">HH", 12, 0x8001)  # PTR, unicast reply wanted
+    names = {}
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.sendto(query, (ip, port))
+            deadline = time.monotonic() + timeout
+            while (left := deadline - time.monotonic()) > 0:
+                sock.settimeout(left)
+                data, sender = sock.recvfrom(9000)
+                if sender[0] == ip:
+                    try:
+                        _read_announcement(data, reverse, names, result)
+                    except (IndexError, ValueError, struct.error):
+                        pass
+    except OSError:
+        pass
+    found = [s for s in NAMED_SERVICES if s in names]
+    result["services"] = " ".join(s[:-6] + "." for s in found)
+    if found:
+        result["name"] = names[found[0]]
+    return result
+
+
+def _read_announcement(data, reverse, names, result):
+    _, _, questions, *counts = struct.unpack_from(">HHHHHH", data)
+    pos = 12
+    for _ in range(questions):
+        pos = _dns_labels(data, pos)[1] + 4
+    for _ in range(sum(counts)):
+        labels, pos = _dns_labels(data, pos)
+        kind, _, _, size = struct.unpack_from(">HHIH", data, pos)
+        pos += 10
+        owner = ".".join(labels).lower()
+        if kind == 12 and owner == reverse:
+            result["host"] = clean(".".join(_dns_labels(data, pos)[0]))
+        elif kind == 12 and owner in NAMED_SERVICES:
+            instance = (_dns_labels(data, pos)[0] or [""])[0]
+            # AirPlay audio names look like A1B2C3D4E5F6@Kitchen.
+            names.setdefault(owner, clean(instance.split("@", 1)[-1]))
+        elif kind == 16 and "._googlecast._tcp" in owner:
+            end, item = pos + size, pos
+            while item < end:  # the friendly name is the fn= entry
+                text = data[item + 1:item + 1 + data[item]]
+                if text.startswith(b"fn="):
+                    names["_googlecast._tcp.local"] = clean(text[3:].decode("utf-8", "replace"))
+                item += 1 + data[item]
+        pos += size
+
+
+def upnp(ip, timeout, port=1900):
+    """Ask a device directly for its UPnP description: name, maker, model."""
+    ask = ("M-SEARCH * HTTP/1.1\r\nHOST: %s:%d\r\nMAN: \"ssdp:discover\"\r\n"
+           "ST: upnp:rootdevice\r\nMX: 1\r\n\r\n" % (ip, port)).encode()
+    result = {"name": "", "maker": "", "model": ""}
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.sendto(ask, (ip, port))
+            data, sender = sock.recvfrom(4096)
+        found = re.search(rb"^location:\s*(\S+)", data, re.I | re.M)
+        if sender[0] != ip or not found:
+            return result
+        parts = urlsplit(found.group(1).decode("ascii", "ignore"))
+        if parts.scheme != "http" or parts.hostname != ip:  # never follow it elsewhere
+            return result
+        conn = http.client.HTTPConnection(ip, parts.port or 80, timeout=timeout)
+        try:
+            conn.request("GET", (parts.path or "/") + ("?" + parts.query if parts.query else ""),
+                         headers={"User-Agent": "Mozilla/5.0 NetworkScanner", "Connection": "close"})
+            reply, body = conn.getresponse(), b""
+            deadline = time.monotonic() + timeout * 2
+            while len(body) < 65536 and time.monotonic() < deadline:
+                chunk = reply.read1(8192)
+                if not chunk:
+                    break
+                body += chunk
+        finally:
+            conn.close()
+        text = body.decode("utf-8", "replace")
+        for key, tag in (("name", "friendlyName"), ("maker", "manufacturer"), ("model", "modelName")):
+            value = re.search(r"<%s>(.*?)</%s>" % (tag, tag), text, re.S)
+            if value:
+                result[key] = clean(html.unescape(value.group(1)))
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+    return result

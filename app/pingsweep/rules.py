@@ -1,7 +1,8 @@
 """Guess what a device is from what the scan learned about it."""
 import re
 
-FIELDS = ("vendor", "hostname", "title", "server", "realm", "cert", "banner", "maker", "model", "netbios")
+FIELDS = ("vendor", "hostname", "title", "server", "realm", "cert", "banner", "maker", "model", "netbios",
+          "announced", "services")
 
 
 def check_rule(rule):
@@ -62,13 +63,14 @@ class Classifier:
 
 LABELS = {"vendor": "MAC manufacturer", "hostname": "hostname", "title": "web page title",
           "server": "web server name", "realm": "web login name", "cert": "HTTPS certificate",
-          "banner": "service greeting", "maker": "projector's reported maker",
-          "model": "reported model", "netbios": "Windows name"}
+          "banner": "service greeting", "maker": "maker the device reports",
+          "model": "reported model", "netbios": "Windows name",
+          "announced": "name the device announces", "services": "services the device announces"}
 
 
 def model_from(host):
     """Pick a model name when the device states one plainly."""
-    if host.get("pjModel"):
-        return host["pjModel"]
+    if host.get("pjModel") or host.get("upnpModel"):
+        return host.get("pjModel") or host["upnpModel"]
     found = re.search(r"Extron Electronics,\s*([^,]{2,60}),", host.get("banner") or "", re.I)
     return found.group(1).strip() if found else ""

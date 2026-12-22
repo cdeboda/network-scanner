@@ -21,20 +21,20 @@ def read(path):
 def main(nupkg, out):
     version = open(os.path.join(HERE, "app", "VERSION")).read().strip()
     os.makedirs(out, exist_ok=True)
-    full, small = (os.path.join(out, n % version) for n in ("Ping-Sweep-%s-full.zip", "Ping-Sweep-%s-app-only.zip"))
+    full, small = (os.path.join(out, n % version) for n in ("Network-Scanner-%s-full.zip", "Network-Scanner-%s-app-only.zip"))
     with zipfile.ZipFile(full, "w", zipfile.ZIP_DEFLATED) as f, zipfile.ZipFile(small, "w", zipfile.ZIP_DEFLATED) as s:
         for path, name in app_files():
-            s.writestr(name, read(path)); f.writestr("Ping Sweep/" + name, read(path))
-        f.writestr("Ping Sweep/Ping Sweep.bat", read(os.path.join(HERE, "Ping Sweep.bat")))
+            s.writestr(name, read(path)); f.writestr("Network Scanner/" + name, read(path))
+        f.writestr("Network Scanner/Network Scanner.bat", read(os.path.join(HERE, "Network Scanner.bat")))
         for name in ("README.txt", "CHANGELOG.txt"):
-            f.writestr("Ping Sweep/" + name, read(os.path.join(HERE, "app", "docs", name)))
-        f.writestr(zipfile.ZipInfo("Ping Sweep/data/"), b"")
+            f.writestr("Network Scanner/" + name, read(os.path.join(HERE, "app", "docs", name)))
+        f.writestr(zipfile.ZipInfo("Network Scanner/data/"), b"")
         with zipfile.ZipFile(nupkg) as package:
             for info in package.infolist():
                 if info.filename.startswith("tools/") and not info.is_dir():
                     name = info.filename[6:]
                     if not name.startswith(SKIP_LIB) and "__pycache__" not in name:
-                        f.writestr("Ping Sweep/python/" + name, package.read(info))
+                        f.writestr("Network Scanner/python/" + name, package.read(info))
     for path in (full, small):
         print(path, "%.1f MB" % (os.path.getsize(path) / 1e6))
 main(*sys.argv[1:3])

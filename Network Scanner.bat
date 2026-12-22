@@ -1,5 +1,5 @@
 @echo off
-title Ping Sweep
+title Network Scanner
 pushd "%~dp0"
 if not exist "python\python.exe" goto missing
 if not exist "app\main.py" goto missing
@@ -9,10 +9,10 @@ popd
 exit /b
 
 :missing
-echo Ping Sweep is not complete in this folder.
+echo Network Scanner is not complete in this folder.
 echo.
 echo If you opened this from inside a zip file, extract the whole zip first,
-echo then open Ping Sweep.bat from the extracted folder.
+echo then open Network Scanner.bat from the extracted folder.
 echo.
 pause
 popd

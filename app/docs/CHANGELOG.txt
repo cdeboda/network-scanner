@@ -1,5 +1,19 @@
-PING SWEEP CHANGELOG
-====================
+NETWORK SCANNER CHANGELOG
+=========================
+
+1.0.1  (2026-12-21)
+-------------------
+- Renamed from Ping Sweep to Network Scanner, including the .bat file, the
+  readme and the names of exported files. Profiles, settings and saved scans
+  are not affected.
+- Reads the names devices announce on the network (Bonjour and UPnP), such as
+  "Living Room TV", with their maker and model when they give one. Shown in a
+  new Announced name column.
+- Recognizes home devices again: Google/Nest, Amazon, Ecobee, Wemo, Wyze,
+  smart lighting, Tuya, Nintendo, PlayStation and more.
+- Recognizes common campus devices: desk phones, intercoms and paging, door
+  access, building and heating controls, clocks, payment and card terminals,
+  barcode scanners, label printers, UPS units, servers and more.
 
 1.0.0  (2026-12-21)
 -------------------

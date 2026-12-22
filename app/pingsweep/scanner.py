@@ -176,7 +176,7 @@ class Scan:
             elif time.monotonic() - since > (10 if self.stop.is_set() else limit):
                 self.stop.set()
                 raise RuntimeError("This computer stopped answering network checks. The devices found so "
-                                   "far were kept. Restart Ping Sweep and scan again.")
+                                   "far were kept. Restart Network Scanner and scan again.")
 
     def _discover(self, value, second):
         ip, conf = int_ip(value), self.settings
@@ -208,6 +208,7 @@ class Scan:
                 "range": label_for(value, self.static, self.dhcp), "ports": [], "portNames": "",
                 "web": "", "hostname": "", "nameSource": "", "netbios": "", "title": "", "server": "",
                 "realm": "", "cert": "", "banner": "", "pjlink": "", "maker": "", "pjModel": "",
+                "upnpModel": "", "announced": "", "services": "",
                 "model": "", "self": bool(nic and ip == nic["ip"]), "complete": False}
 
     def _describe(self, first):
@@ -221,7 +222,7 @@ class Scan:
             host["ports"] = ports
             host["portNames"] = ", ".join(
                 "%d %s" % (p, PORT_NAMES[p]) if p in PORT_NAMES else str(p) for p in ports)
-            wait = int(conf["webTimeout"]) / 1000
+            wait, pj_name, bonjour = int(conf["webTimeout"]) / 1000, "", ""
             for port, secure in WEB_PORTS:
                 if port in ports and not self.stop.is_set():
                     host["web"] = host["web"] or "%s://%s%s/" % (
@@ -241,15 +242,17 @@ class Scan:
                     info = fp.pjlink(ip, 2)
                     host["pjlink"], host["maker"] = info.get("pjlink", ""), info.get("maker", "")
                     host["pjModel"], pj_name = info.get("model", ""), info.get("name", "")
-                else:
-                    pj_name = ""
-            else:
-                pj_name = ""
+                heard, described = fp.announced(ip, 1.2), fp.upnp(ip, 1.5)
+                host["services"] = heard["services"]
+                host["announced"] = heard["name"] or described["name"]
+                host["maker"] = host["maker"] or described["maker"]
+                host["upnpModel"], bonjour = described["model"], heard["host"]
             try:
                 dns = name.result(timeout=6)
             except FutureTimeout:
                 dns = ""
-            for text, source in ((dns, "DNS"), (netbios, "Windows name"), (pj_name, "PJLink")):
+            for text, source in ((dns, "DNS"), (netbios, "Windows name"), (pj_name, "PJLink"),
+                                 (bonjour, "Announced")):
                 if text:
                     host["hostname"], host["nameSource"] = text, source
                     break

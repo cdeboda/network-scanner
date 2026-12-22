@@ -251,14 +251,14 @@ class Handler(BaseHTTPRequestHandler):
     def _export(self, scan_id, what):
         record = self.app.record(scan_id)
         place = re.sub(r"[^\w\- ]+", "", record.get("building") or "").strip().replace(" ", "_")
-        stem = "%sPingSweep_%s" % (place + "_" if place else "", record["started"][:16].replace("T", "_").replace(":", "-"))
+        stem = "%sNetwork_Scan_%s" % (place + "_" if place else "", record["started"][:16].replace("T", "_").replace(":", "-"))
         if what == "scan.csv":
             return self._send(export.scan_csv(record), "text/csv; charset=utf-8", name=stem + ".csv")
         if what == "scan.xlsx":
             return self._send(export.scan_xlsx(record), XLSX, name=stem + ".xlsx")
         result = self.app.comparison(scan_id)
         body = export.compare_xlsx(result, lambda h: compare.found_values(h, self.app.classifier))
-        self._send(body, XLSX, name=stem.replace("PingSweep", "List_Comparison") + ".xlsx")
+        self._send(body, XLSX, name=stem.replace("Network_Scan", "List_Comparison") + ".xlsx")
 
     def _post(self):
         size = int(self.headers.get("Content-Length") or 0)

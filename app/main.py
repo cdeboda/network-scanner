@@ -1,4 +1,4 @@
-"""Start Ping Sweep: run the local server and open it in the browser."""
+"""Start Network Scanner: run the local server and open it in the browser."""
 import json
 import os
 import shutil
@@ -56,7 +56,7 @@ def main():
             pass
         os.remove(probe)
     except OSError:
-        print("Ping Sweep cannot save to its data folder:\n  %s\n"
+        print("Network Scanner cannot save to its data folder:\n  %s\n"
               "Move the whole folder somewhere you can write to, such as Documents." % DATA)
         return 1
     refresh_documents()
@@ -67,17 +67,17 @@ def main():
             break
         except OSError:
             if already_running(port):
-                print("Ping Sweep is already running. Opening it in your browser.")
+                print("Network Scanner is already running. Opening it in your browser.")
                 if show:
                     webbrowser.open("http://127.0.0.1:%d/" % port)
                 return 0
     if server is None:
-        print("Ping Sweep could not find a free port on this computer.")
+        print("Network Scanner could not find a free port on this computer.")
         return 1
     app = Handler.app = App(APP, DATA, version)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = "http://127.0.0.1:%d/" % port
-    print("Ping Sweep %s is running.\n\n  %s\n\nKeep this window open while you use it. "
+    print("Network Scanner %s is running.\n\n  %s\n\nKeep this window open while you use it. "
           "Close it, or choose Quit in the app, to stop." % (version, address), flush=True)
     if show:
         webbrowser.open(address)

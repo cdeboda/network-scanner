@@ -1,14 +1,14 @@
-PING SWEEP
-==========
+NETWORK SCANNER
+===============
 
-Finds the devices on a network and shows what they are. Built for checking AV
-devices building by building and comparing them with a master IP list.
+Finds the devices on a network and shows what they are. Works on any network,
+and can check AV devices building by building against a master IP list.
 
 
 STARTING IT
 -----------
 1. Extract the whole zip to a folder you can write to, such as Documents.
-2. Double-click "Ping Sweep.bat".
+2. Double-click "Network Scanner.bat".
 3. The app opens in your browser. Keep the black window open while you use it.
    To stop, choose Quit in the app or close that window.
 
@@ -30,6 +30,9 @@ from the old script, which has not been confirmed.
 
 "Static" and "DHCP" labels come from the ranges you entered. A scan cannot tell
 how a device actually got its address.
+
+At home or on any other network, switch the profile at the top right to
+General. It scans the network you are connected to.
 
 Click a device for everything the scan learned about it. Scans are saved
 automatically, and each one is compared with the last scan of the same range.
@@ -71,20 +74,20 @@ Scan settings  Speed, waiting times and which ports to check. If scans miss
 
 FOLDERS
 -------
-Ping Sweep.bat   Starts the app
-README.txt       This file
-CHANGELOG.txt    What changed in each version
-app              The program. Updates replace this folder.
-python           Python from the Python Software Foundation
-data             Your profiles, settings, corrections and scans. Updates never
-                 touch this folder. Back it up or copy it to another computer
-                 to take your setup with you.
+Network Scanner.bat  Starts the app
+README.txt           This file
+CHANGELOG.txt        What changed in each version
+app                  The program. Updates replace this folder.
+python               Python from the Python Software Foundation
+data                 Your profiles, settings, corrections and scans. Updates
+                     never touch this folder. Copy it to another computer to
+                     take your setup with you.
 
 
 UPDATING
 --------
 Most updates only need the app zip:
-1. Quit Ping Sweep.
+1. Quit Network Scanner.
 2. Delete the "app" folder.
 3. Extract the new "app" folder into the same place.
 The readme and changelog update themselves the next time you start the app.

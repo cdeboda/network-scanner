@@ -41,7 +41,20 @@ def nb():
     while 1:
         d,a=s.recvfrom(999)
         s.sendto(d[:2]+b'\x84\0\0\0\0\1\0\0\0\0'+d[12:46]+b'\0\x21\0\1\0\0\0\0\0\x41'+b'\2'+b'WORKGROUP      \0\x84\0'+b'ROOM-PC        \0\x04\0'+bytes.fromhex('0A1122334455')+b'\0'*40,a)
+def cast():
+    e=lambda n:b''.join(bytes([len(p)])+p.encode() for p in n)+b'\0'
+    rr=lambda o,k,b:e(o)+struct.pack('>HHIH',k,1,9,len(b))+b
+    t=['_googlecast','_tcp','local']; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('0.0.0.0',5353))
+    while 1:
+        d,a=s.recvfrom(9000)
+        s.sendto(struct.pack('>HHHHHH',0,0x8400,0,2,0,0)+rr(t,12,e(['cc-1']+t))+rr(['cc-1']+t,16,bytes([17])+b'fn=Living Room TV'),a)
+def ssdp():
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('0.0.0.0',1900))
+    while 1:
+        d,a=s.recvfrom(999); s.sendto(('HTTP/1.1 200 OK\r\nLOCATION: http://%s:8060/d.xml\r\n\r\n'%c['ssdp']).encode(),a)
 T=[]
+if c.get('cast'): T.append((cast,()))
+if c.get('ssdp'): T.append((ssdp,()))
 for p,t in c.get('banner',{}).items(): T.append((banner,(int(p),t)))
 if c.get('pj'): T.append((pj,()))
 for p in c.get('http',[]): T.append((web,(p,False)))

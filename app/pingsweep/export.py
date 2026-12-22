@@ -3,6 +3,7 @@ import csv
 import io
 
 COLUMNS = (("ip", "IP"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("hostname", "Hostname"),
+           ("announced", "Announced Name"),
            ("type", "Device Type"), ("model", "Model"), ("range", "Range"), ("web", "Web Page"),
            ("portNames", "Open Ports"), ("title", "Web Page Title"), ("server", "Web Server"),
            ("cert", "HTTPS Certificate"), ("banner", "Service Greeting"), ("netbios", "Windows Name"),

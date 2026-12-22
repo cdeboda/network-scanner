@@ -1,5 +1,5 @@
 """python3 -I tests/test_app.py   (no network access needed)"""
-import csv, http.server, io, json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import csv, http.server, io, json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from pingsweep import compare, export, fingerprint, netutil as n, scanner, vendors, workbook
@@ -62,6 +62,45 @@ class Rules(unittest.TestCase):
         self.assertEqual(t(vendor="SHURE INCORPORATED"), "Shure audio equipment"); self.assertEqual(t(hostname="EBE20F89"), "Epson projector")
         self.assertEqual(t(user=[{"field": "vendor", "contains": "shure", "type": "Mic"}], vendor="SHURE"), "Mic")
         self.assertIn("computer", t(vendor="LCFC(Hefei) Electronics Technology co., ltd"))
+
+class Announce(unittest.TestCase):
+    def serve(self, reply):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); self.addCleanup(s.close)
+        def run():
+            q, who = s.recvfrom(9000); s.sendto(reply(q), who)
+        threading.Thread(target=run, daemon=True).start(); return s.getsockname()[1]
+    def test_bonjour(self):
+        enc = lambda name: b"".join(bytes([len(p.encode())]) + p.encode() for p in name) + b"\0"
+        rr = lambda owner, kind, body: enc(owner) + struct.pack(">HHIH", kind, 1, 9, len(body)) + body
+        cast = ["_googlecast", "_tcp", "local"]; txt = b"\x05id=ab" + bytes([17]) + b"fn=Living Room TV"
+        body = rr("1.0.0.127.in-addr.arpa".split("."), 12, enc(["tv", "local"])) + rr(cast, 12, enc(["Chromecast-ab"] + cast)) + rr(["Chromecast-ab"] + cast, 16, txt)
+        got = fingerprint.announced("127.0.0.1", .4, self.serve(lambda q: struct.pack(">HHHHHH", 0x5053, 0x8400, 0, 3, 0, 0) + body))
+        self.assertEqual(got, {"host": "tv.local", "name": "Living Room TV", "services": "_googlecast._tcp."})
+        for junk in (b"", b"\xff" * 40, struct.pack(">HHHHHH", 0, 0, 0, 1, 0, 0) + b"\xc0\x0c"):
+            self.assertEqual(fingerprint.announced("127.0.0.1", .2, self.serve(lambda q: junk))["name"], "")
+        self.assertIn("Google Cast", CLS.device_type(host("1.1.1.1", **{"services": got["services"]}))[0])
+    def test_upnp(self):
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(b"<root><device><friendlyName>Bob &amp; Ann</friendlyName><manufacturer>Roku</manufacturer><modelName>Ultra</modelName></device></root>")
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
+        ask = lambda ip: fingerprint.upnp("127.0.0.1", 1, self.serve(lambda q: ("HTTP/1.1 200 OK\r\nLOCATION: http://%s:%d/d.xml\r\n\r\n" % (ip, web.server_port)).encode()))
+        self.assertEqual(ask("127.0.0.1"), {"name": "Bob & Ann", "maker": "Roku", "model": "Ultra"}); self.assertEqual(ask("10.9.9.9")["name"], "")
+    def test_home(self):
+        t = lambda v: CLS.device_type(host("1.1.1.1", vendor=v))[0]
+        for v, w in (("Google, Inc.", "Google"), ("Nintendo Co.,Ltd", "Nintendo"), ("ecobee inc", "Ecobee"), ("Espressif Inc.", "IoT"), ("Wyze Labs Inc", "Wyze"), ("Amazon Technologies Inc.", "Amazon"), ("Tuya Smart Inc.", "Smart home")): self.assertIn(w, t(v))
+
+class Campus(unittest.TestCase):
+    def test_real_vendor_names(self):
+        names = set(vendors.read_list(os.path.join(DEF, "vendors.tsv"))[1].values())
+        for v, w in (("Grandstream Networks, Inc.", "phone"), ("YEALINK(XIAMEN) NETWORK TECHNOLOGY CO.,LTD.", "phone"), ("Polycom", "phone"), ("Avaya Inc", "Avaya"),
+                     ("CYBERDATA CORPORATION", "Intercom"), ("HID Corporation", "Door"), ("Trane", "Heating"), ("SIEMENS BUILDING", "Heating"), ("Johnson Controls, Inc.", "Heating"),
+                     ("Honeywell Life Safety", "Fire"), ("Honeywell", "Building"), ("The Sapling Company", "Clock"), ("Primex Wireless", "Clock"), ("Verifone, Inc.", "Payment"), ("UKG", "time clock"),
+                     ("Zebra Technologies Inc.", "Zebra"), ("Datalogic ADC, Inc.", "Barcode"), ("Tripp Lite", "UPS"), ("APC by Schneider Electric", "UPS"), ("Kone OYj", "Elevator"), ("Verkada Inc", "Camera"),
+                     ("Bosch Security Systems, Inc.", "Security"), ("Super Micro Computer, Inc.", "Server"), ("Ruckus Wireless", "Network"), ("Palo Alto Networks", "Network"), ("Cisco Systems, Inc", "Network"),
+                     ("Extron Electronics", "Extron"), ("Seiko Epson Corporation", "Epson"), ("Lutron Electronics Co., Inc.", "Lighting"), ("Neatframe AS", "Conferencing"), ("Neat Electronics", "Unknown")):
+            self.assertIn(v, names); self.assertIn(w, CLS.device_type(host("1.1.1.1", vendor=v))[0], v)
+        self.assertEqual(CLS.device_type(host("1.1.1.1", vendor="Cisco Systems, Inc", hostname="SEP00112233AABB.x.edu"))[0], "Cisco desk phone")
 
 class Compare(unittest.TestCase):
     def test_all(self):

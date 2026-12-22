@@ -199,6 +199,7 @@ async function openScan(id, quiet) {
 /* ---------- results table ---------- */
 const COLUMNS = [
   ["ip", "IP address", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["hostname", "Hostname", true],
+  ["announced", "Announced name", true],
   ["type", "Device type", true], ["model", "Model", true], ["range", "Range", true], ["change", "Since last scan", true], ["web", "Web page", true],
   ["portNames", "Open ports", false], ["title", "Page title", false], ["server", "Web server", false], ["cert", "Certificate", false],
   ["banner", "Service greeting", false], ["foundBy", "Found by", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
@@ -282,7 +283,7 @@ function showDevice(h) {
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && `${h.hostname} (${h.nameSource})`],
     ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Range", h.range], ["Since last scan", changeOf(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
-    ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Projector maker", h.maker], ["Windows name", h.netbios],
+    ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
     ["Found by", h.foundBy], ["Response", h.rtt === null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem]];
   fill(box, el("h2", {}, h.ip),
     el("dl", {}, facts.filter(f => f[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
@@ -414,7 +415,7 @@ function editor(columns, rows, addLabel) {
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => $("input,select", add()).focus() }, addLabel)));
   return { node, read: () => $$("tr", body).map(tr => Object.fromEntries($$("[data-k]", tr).map(i => [i.dataset.k, i.value]))) };
 }
-const FIELDS = [["any", "Anything"], ["vendor", "Manufacturer"], ["hostname", "Hostname"], ["title", "Page title"], ["server", "Web server"], ["cert", "Certificate"], ["banner", "Service greeting"], ["model", "Model"]];
+const FIELDS = [["any", "Anything"], ["vendor", "Manufacturer"], ["hostname", "Hostname"], ["title", "Page title"], ["server", "Web server"], ["cert", "Certificate"], ["banner", "Service greeting"], ["announced", "Announced name"], ["model", "Model"]];
 
 function showSettings() {
   const p = profile(), key = S.settings.activeProfile;
@@ -469,20 +470,20 @@ function showSettings() {
       number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
     el("label", { class: "field", style: "margin-top:12px" }, "Ports to check", el("input", { type: "text", "data-s": "ports", value: s.ports })),
     el("label", { class: "field", style: "margin-top:12px" }, "Words that mark a row in your list as reserved or not deployed", el("input", { type: "text", "data-s": "reservedWords", value: s.reservedWords })),
-    el("label", { class: "check", style: "margin-top:12px" }, el("input", { type: "checkbox", id: "ask-devices", checked: s.askDevices }), "Read greetings from SSH, Telnet and PJLink. The app never signs in or changes a device."),
+    el("label", { class: "check", style: "margin-top:12px" }, el("input", { type: "checkbox", id: "ask-devices", checked: s.askDevices }), "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP). The app never signs in or changes a device."),
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
       const body = Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, i.value.trim()]));
       S.settings = await api("/api/settings", { ...body, askDevices: $("#ask-devices").checked });
       showSettings(); say("Saved the scan settings.");
     }) }, "Save scan settings")));
-  $("#about").textContent = `Ping Sweep ${S.version}. Your profiles, settings and scans are in ${S.dataFolder}`;
+  $("#about").textContent = `Network Scanner ${S.version}. Your profiles, settings and scans are in ${S.dataFolder}`;
 }
 
 /* ---------- start ---------- */
 $("#quit").onclick = tryDo(async () => {
   if (scan?.state === "running" && !await ask("Quit during a scan?", "The devices found so far will be saved.", "Quit")) return;
   await api("/api/quit", {});
-  document.body.replaceChildren(el("main", {}, el("h1", {}, "Ping Sweep has stopped"), el("p", {}, "You can close this tab. Use the .bat file to start it again.")));
+  document.body.replaceChildren(el("main", {}, el("h1", {}, "Network Scanner has stopped"), el("p", {}, "You can close this tab. Use the .bat file to start it again.")));
   scan = null;
 });
 tryDo(async () => {
