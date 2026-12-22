@@ -1,0 +1,21 @@
+PING SWEEP CHANGELOG
+====================
+
+1.0.0  (2026-12-21)
+-------------------
+First version. Replaces two older scripts.
+
+- One app for every site. Example Campus is a profile with the 12 buildings from
+  the old script.
+- Results appear in the app as they are found, with search, filters, sorting
+  and a choice of columns. Export to Excel or CSV.
+- Scans static, DHCP, both or any custom range. DHCP ranges start blank.
+- Finds devices that ignore ping when you are on the same network.
+- Reads device web pages that ask for a login, Extron and other service
+  greetings, and PJLink projector names and models.
+- Compares a scan with the master Excel list without changing it, and exports
+  missing details and undocumented devices.
+- Saves every scan and shows what changed since the last one.
+- MAC manufacturer list now includes the smaller IEEE blocks, can be updated
+  from the internet, and accepts your own corrections. The AWIND prefix is
+  already set to Crestron AirMedia.

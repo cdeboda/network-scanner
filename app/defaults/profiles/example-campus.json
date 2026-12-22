@@ -1,0 +1,90 @@
+{
+  "name": "Example Campus AV",
+  "buildings": [
+    {
+      "name": "North Hall",
+      "static": "10.40.8.0/24",
+      "dhcp": "",
+      "block": "10.40.8.1-10.40.15.254",
+      "note": "Building A"
+    },
+    {
+      "name": "Theater",
+      "static": "10.40.16.0/24",
+      "dhcp": "",
+      "block": "10.40.16.1-10.40.23.254",
+      "note": "Building B"
+    },
+    {
+      "name": "Arts Building",
+      "static": "10.40.24.0/24",
+      "dhcp": "",
+      "block": "10.40.24.1-10.40.31.254",
+      "note": "Building C"
+    },
+    {
+      "name": "Science Center",
+      "static": "10.40.32.0/24",
+      "dhcp": "",
+      "block": "10.40.32.1-10.40.39.254",
+      "note": "Building D"
+    },
+    {
+      "name": "Gym",
+      "static": "10.40.40.0/24",
+      "dhcp": "",
+      "block": "10.40.40.1-10.40.47.254",
+      "note": "Building E"
+    },
+    {
+      "name": "Workshop",
+      "static": "10.40.48.0/24",
+      "dhcp": "",
+      "block": "10.40.48.1-10.40.55.254",
+      "note": "Building F"
+    },
+    {
+      "name": "Library",
+      "static": "10.40.56.0/24",
+      "dhcp": "",
+      "block": "10.40.56.1-10.40.63.254",
+      "note": "Building G"
+    },
+    {
+      "name": "Student Center",
+      "static": "10.40.64.0/24",
+      "dhcp": "",
+      "block": "10.40.64.1-10.40.71.254",
+      "note": ""
+    },
+    {
+      "name": "Guest House",
+      "static": "10.40.72.0/24",
+      "dhcp": "",
+      "block": "10.40.72.1-10.40.79.254",
+      "note": ""
+    },
+    {
+      "name": "Annex",
+      "static": "10.50.32.0/24",
+      "dhcp": "",
+      "block": "",
+      "note": ""
+    },
+    {
+      "name": "Child Care",
+      "static": "10.40.88.0/24",
+      "dhcp": "",
+      "block": "10.40.88.1-10.40.95.254",
+      "note": ""
+    },
+    {
+      "name": "Harbor Campus",
+      "static": "10.40.96.0/24",
+      "dhcp": "",
+      "block": "10.40.96.1-10.40.103.254",
+      "note": ""
+    }
+  ],
+  "rules": []
+}

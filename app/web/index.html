@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ping Sweep</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Ping Sweep</h1>
+  <nav role="tablist" aria-label="Sections">
+    <button role="tab" data-tab="scan">Scan</button>
+    <button role="tab" data-tab="compare">Compare with list</button>
+    <button role="tab" data-tab="history">History</button>
+    <button role="tab" data-tab="settings">Settings</button>
+  </nav>
+  <div class="right">
+    <label>Profile <select id="profile"></select></label>
+    <button id="quit" class="plain">Quit</button>
+  </div>
+</header>
+<div id="message" role="status" hidden></div>
+<main>
+  <section id="tab-scan" role="tabpanel">
+    <form id="scan-form" class="controls">
+      <label class="field">Building <select id="building"></select></label>
+      <fieldset class="field"><legend>Addresses</legend>
+        <div id="kinds" class="segments">
+          <label><input type="radio" name="kind" value="static"><span>Static</span></label>
+          <label><input type="radio" name="kind" value="dhcp"><span>DHCP</span></label>
+          <label><input type="radio" name="kind" value="both"><span>Both</span></label>
+          <label><input type="radio" name="kind" value="custom"><span>Custom</span></label>
+        </div>
+      </fieldset>
+      <label class="field grow">Range to scan <input id="range" autocomplete="off" spellcheck="false" placeholder="10.40.8.0/24 or 10.40.8.10-10.40.8.254"></label>
+      <button id="start" class="primary">Start scan</button>
+      <label class="check wide"><input type="checkbox" id="thorough"> Thorough scan: check silent addresses a second time (slower)</label>
+      <p id="hint" class="hint wide"></p>
+    </form>
+    <div id="progress" hidden>
+      <div class="line"><strong id="phase"></strong><span id="progress-text"></span><button id="stop" type="button">Stop</button></div>
+      <progress id="bar" max="1" value="0"></progress>
+    </div>
+    <div id="results" hidden>
+      <div class="title"><h2 id="result-title"></h2><p id="result-sub" class="muted"></p></div>
+      <div id="notes"></div>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Search these devices" aria-label="Search these devices">
+        <select id="show" aria-label="Show"></select>
+        <details id="columns" class="menu"><summary>Columns</summary><div></div></details>
+        <span class="spacer"></span>
+        <button id="to-compare" type="button">Compare with list</button>
+        <details class="menu" id="export"><summary>Export</summary><div>
+          <a data-export="scan.xlsx">Excel file</a><a data-export="scan.csv">CSV file</a></div></details>
+      </div>
+      <div class="table-wrap"><table id="hosts"><thead></thead><tbody></tbody></table></div>
+      <p id="empty" class="empty" hidden></p>
+      <details id="gone" class="card" hidden><summary></summary><ul></ul></details>
+    </div>
+    <p id="start-here" class="empty">Choose a building and start a scan. Devices appear here as they are found.</p>
+  </section>
+
+  <section id="tab-compare" role="tabpanel" hidden>
+    <div class="card" id="book"></div>
+    <div id="compare-body"></div>
+  </section>
+
+  <section id="tab-history" role="tabpanel" hidden>
+    <h2>Saved scans</h2>
+    <div id="history"></div>
+  </section>
+
+  <section id="tab-settings" role="tabpanel" hidden>
+    <div class="card" id="set-profile"></div>
+    <div class="card" id="set-vendors"></div>
+    <div class="card" id="set-scan"></div>
+    <p class="muted" id="about"></p>
+  </section>
+</main>
+<dialog id="device"></dialog>
+<dialog id="ask"></dialog>
+<script src="app.js"></script>
+</body>
+</html>

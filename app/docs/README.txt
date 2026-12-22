@@ -1,0 +1,101 @@
+PING SWEEP
+==========
+
+Finds the devices on a network and shows what they are. Built for checking AV
+devices building by building and comparing them with a master IP list.
+
+
+STARTING IT
+-----------
+1. Extract the whole zip to a folder you can write to, such as Documents.
+2. Double-click "Ping Sweep.bat".
+3. The app opens in your browser. Keep the black window open while you use it.
+   To stop, choose Quit in the app or close that window.
+
+Nothing is installed and no administrator rights are needed. The app runs only
+on your computer, and other computers cannot open it.
+
+
+SCANNING
+--------
+1. Connect to the building's network. MAC addresses can only be read from the
+   network you are connected to.
+2. Pick the building. The app starts on the building you are connected to when
+   it recognizes the network.
+3. Choose Static, DHCP, Both or Custom, then Start scan.
+
+DHCP stays greyed out until you enter that building's DHCP range in Settings.
+Until then, use Custom. For most buildings Custom starts with the whole block
+from the old script, which has not been confirmed.
+
+"Static" and "DHCP" labels come from the ranges you entered. A scan cannot tell
+how a device actually got its address.
+
+Click a device for everything the scan learned about it. Scans are saved
+automatically, and each one is compared with the last scan of the same range.
+
+
+COMPARING WITH YOUR MASTER LIST
+-------------------------------
+Open "Compare with list" and choose the Excel file, or enter its location so
+the app rereads it when it changes. The app only reads the file and never
+changes it. Its contents are not copied into the app's folders.
+
+Devices are matched by MAC address first, then by IP address.
+
+  Not in your list            On the network, not documented
+  In use, but blank           Your list has the IP with no device on it
+  Different device            The MAC or maker does not match your list
+  Different IP                A listed MAC is at another address
+  Reserved, but now online    Your note says reserved, but something answered
+  Matches, details missing    The scan can fill in blank cells
+  Matches                     Nothing to do
+  Listed, not seen            Has a MAC in your list, but did not answer
+  Unconfirmed                 No MAC in your list, and nothing answered
+  Reserved / not deployed     Marked by your notes, and nothing answered
+
+A listed device that does not answer may just be switched off. A silent address
+is not proof that the address is free.
+
+
+SETTINGS
+--------
+Profiles       Buildings, ranges and your own device rules. Example Campus is
+               one profile. Add others for other sites.
+Manufacturers  "Update vendor list" downloads the latest IEEE list. This needs
+               internet. Your MAC addresses are never sent anywhere.
+               Your own corrections are kept separately and always win.
+Scan settings  Speed, waiting times and which ports to check. If scans miss
+               devices on slow Wi-Fi, lower "Addresses checked at once".
+
+
+FOLDERS
+-------
+Ping Sweep.bat   Starts the app
+README.txt       This file
+CHANGELOG.txt    What changed in each version
+app              The program. Updates replace this folder.
+python           Python from the Python Software Foundation
+data             Your profiles, settings, corrections and scans. Updates never
+                 touch this folder. Back it up or copy it to another computer
+                 to take your setup with you.
+
+
+UPDATING
+--------
+Most updates only need the app zip:
+1. Quit Ping Sweep.
+2. Delete the "app" folder.
+3. Extract the new "app" folder into the same place.
+The readme and changelog update themselves the next time you start the app.
+
+Use the full zip to set up another computer.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+Windows shows a warning    Right-click the zip, choose Properties, tick
+                           Unblock, then extract it again.
+The browser does not open  Go to the address shown in the black window.
+No MAC addresses           You are not on that building's network.
+Few or no devices          Check the building, then try a thorough scan.

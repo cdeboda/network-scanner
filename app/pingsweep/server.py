@@ -1,0 +1,312 @@
+"""The local web server behind the app window. It only accepts this computer."""
+import json
+import os
+import re
+import sys
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+from . import compare, export, osnet, workbook
+from .netutil import MAX_ADDRESSES, RangeError, all_private, count, int_ip, merge, parse_ranges
+from .rules import Classifier
+from .scanner import Scan
+from .store import Store, StoreError, read_json
+from .vendors import UpdateError, Vendors
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+
+
+class App:
+    def __init__(self, app_dir, data_dir, version):
+        self.app_dir, self.data_dir, self.version = app_dir, data_dir, version
+        defaults = os.path.join(app_dir, "defaults")
+        self.store = Store(defaults, data_dir)
+        self.vendors = Vendors(os.path.join(defaults, "vendors.tsv"), os.path.join(data_dir, "vendors.tsv"))
+        self.classifier = Classifier(read_json(os.path.join(defaults, "device_rules.json")))
+        self.live = None
+        self.book, self.book_stamp, self.book_error = None, None, ""
+        self.vendor_status = ""
+        self.lock = threading.Lock()
+        self.quit = threading.Event()
+
+    # --- identification -------------------------------------------------------
+    def identifier(self, profile_key):
+        corrections = self.store.corrections()
+        rules = self.store.profiles().get(profile_key, {}).get("rules", [])
+
+        def identify(host):
+            host["vendor"], host["typeOverride"] = self.vendors.lookup(host["mac"], corrections)
+            host["type"], host["typeWhy"] = self.classifier.device_type(host, rules)
+            return host
+        return identify
+
+    def record(self, scan_id):
+        """A saved scan, relabelled with today's manufacturer list and rules."""
+        record = self.live.record() if self.live and self.live.id == scan_id else self.store.scan(scan_id)
+        identify = self.identifier(record.get("profileKey", ""))
+        record["hosts"] = [identify(dict(h)) for h in record["hosts"]]
+        return record
+
+    # --- scanning ---------------------------------------------------------------
+    def check(self, text):
+        ranges = merge(parse_ranges(text))
+        if not ranges:
+            raise RangeError("Enter a network or an address range.")
+        nics = osnet.adapters()
+        direct = [n for n in nics if any(n["first"] <= a and b <= n["last"] for a, b in ranges)]
+        whole = all(any(n["first"] <= a and b <= n["last"] for n in nics) for a, b in ranges)
+        total = count(ranges)
+        return {"total": total, "private": all_private(ranges), "tooMany": total > MAX_ADDRESSES,
+                "connected": "yes" if whole else "part" if direct else "no",
+                "adapter": direct[0]["name"] if direct else "", "adapterIp": direct[0]["ip"] if direct else "",
+                "ranges": [[int_ip(a), int_ip(b)] for a, b in ranges]}
+
+    def start(self, body):
+        info = self.check(body.get("range"))
+        if info["tooMany"]:
+            raise StoreError("That is %s addresses. Scan no more than %s at a time."
+                             % (format(info["total"], ","), format(MAX_ADDRESSES, ",")))
+        if (info["total"] > 4096 or not info["private"]) and not body.get("confirmed"):
+            return {"confirm": info}
+        with self.lock:
+            if self.live and self.live.state == "running":
+                raise StoreError("A scan is already running.")
+            key = body.get("profileKey", "")
+            profile = self.store.profiles().get(key, {})
+            body["profile"] = profile.get("name", "")
+            scan = Scan(body, self.store.scan_settings(), self.identifier(key))
+            scan.meta["profileKey"] = key
+            self.live = scan
+            scan.thread.start()
+            threading.Thread(target=self._finish, args=(scan,), daemon=True).start()
+        return {"id": scan.id}
+
+    def _finish(self, scan):
+        scan.thread.join()
+        try:
+            if scan.hosts or scan.state == "done":
+                self.store.save_scan(scan.record())
+        except OSError as error:
+            scan.notes.append("This scan could not be saved in the data folder: %s" % error)
+
+    # --- master list ----------------------------------------------------------------
+    def current_book(self):
+        settings = self.store.settings()
+        path = settings["workbookPath"]
+        if path:
+            try:
+                stamp = (path, os.stat(path).st_mtime_ns, settings["reservedWords"])
+                if stamp != self.book_stamp:
+                    self.book = workbook.read(path, workbook.file_name(path), settings["reservedWords"])
+                    self.book_stamp = stamp
+                self.book_error = ""
+            except (OSError, workbook.WorkbookError) as error:
+                self.book, self.book_stamp = None, None
+                self.book_error = str(error) if isinstance(error, workbook.WorkbookError) else \
+                    "The file could not be opened at its saved location. Is it still there?"
+        return self.book
+
+    def book_info(self):
+        book = self.current_book()
+        info = {"path": self.store.settings()["workbookPath"], "error": self.book_error, "loaded": bool(book)}
+        if book:
+            info.update(name=book["name"], when=book["loaded"], sheets=book["sheets"],
+                        problems=book["problems"], rows=len(book["rows"]))
+        return info
+
+    def set_book(self, data=None, name="", path=None):
+        words = self.store.settings()["reservedWords"]
+        if path is not None:
+            path = path.strip().strip('"')
+            if path and not path.lower().endswith((".xlsx", ".xlsm")):
+                raise StoreError("Choose an Excel file that ends in .xlsx.")
+            book = workbook.read(path, workbook.file_name(path), words) if path else None
+        else:
+            book, path = workbook.read(data, name, words), ""
+        self.store.save_settings({"workbookPath": path})
+        self.book, self.book_stamp, self.book_error = book, None, ""
+        return self.book_info()
+
+    def comparison(self, scan_id):
+        book = self.current_book()
+        if not book:
+            raise StoreError(self.book_error or "Choose your master list first.")
+        record = self.record(scan_id)
+        result = compare.with_list(record, book, self.classifier)
+        for item in result["items"]:
+            if item["host"] and item["status"] in ("new", "open"):
+                item["copy"] = export.new_row(item, compare.found_values(item["host"], self.classifier))
+        return result
+
+    def update_vendors(self):
+        def progress(text):
+            self.vendor_status = text
+        try:
+            return self.vendors.update(progress)
+        finally:
+            self.vendor_status = ""
+
+    def state(self):
+        live = self.live
+        return {"version": self.version, "settings": self.store.settings(), "profiles": self.store.profiles(),
+                "corrections": self.store.corrections(), "vendors": self.vendors.info(),
+                "adapters": osnet.adapters(), "workbook": self.book_info(), "scans": self.store.scans(),
+                "live": live.id if live and live.state == "running" else "", "dataFolder": self.data_dir}
+
+
+class Handler(BaseHTTPRequestHandler):
+    app = None
+    protocol_version = "HTTP/1.1"
+    timeout = 60
+
+    def log_message(self, *args):
+        pass
+
+    # --- plumbing ---------------------------------------------------------------------
+    def _allowed(self):
+        """Refuse other websites, including ones that point their name at 127.0.0.1."""
+        port = self.server.server_address[1]
+        return self.headers.get("Host") in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+
+    def _send(self, body, kind="application/json", status=200, name=None):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        if name:
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _guard(self, work):
+        try:
+            if not self._allowed():
+                self.close_connection = True
+                return self._send({"error": "Not allowed."}, status=403)
+            work()
+        except (StoreError, RangeError, UpdateError, workbook.WorkbookError) as error:
+            self._send({"error": str(error)}, status=400)
+        except (BrokenPipeError, ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception as error:
+            traceback.print_exc(file=sys.stderr)
+            self._send({"error": "Something went wrong: %s: %s" % (type(error).__name__, error)}, status=500)
+
+    def do_GET(self):
+        self._guard(self._get)
+
+    def do_POST(self):
+        self._guard(self._post)
+
+    # --- routes --------------------------------------------------------------------------
+    def _get(self):
+        url = urlsplit(self.path)
+        path, query = unquote(url.path), {k: v[0] for k, v in parse_qs(url.query).items()}
+        app = self.app
+        if path == "/api/hello":
+            return self._send({"app": "ping-sweep", "folder": app.data_dir, "version": app.version})
+        if path == "/api/state":
+            return self._send(app.state())
+        if path == "/api/live":
+            if not app.live:
+                raise StoreError("No scan is running.")
+            since = query.get("since", "0")
+            return self._send(app.live.snapshot(int(since) if since.isdigit() else 0))
+        if path == "/api/check":
+            return self._send(app.check(query.get("range")))
+        if path == "/api/vendor-status":
+            return self._send({"status": app.vendor_status})
+        found = re.fullmatch(r"/api/scan/([\w\-]+)", path)
+        if found:
+            record = app.record(found.group(1))
+            record["previous"] = compare.with_previous(record, app.store.previous(record))
+            return self._send(record)
+        found = re.fullmatch(r"/api/compare/([\w\-]+)", path)
+        if found:
+            return self._send(app.comparison(found.group(1)))
+        found = re.fullmatch(r"/api/export/([\w\-]+)/(scan\.xlsx|scan\.csv|compare\.xlsx)", path)
+        if found:
+            return self._export(*found.groups())
+        if path.startswith("/api/"):
+            return self._send({"error": "Not found."}, status=404)
+        name = "index.html" if path == "/" else path.lstrip("/")
+        kind = TYPES.get(os.path.splitext(name)[1])
+        file = os.path.join(app.app_dir, "web", name)
+        if not kind or not re.fullmatch(r"[\w\-]+\.\w+", name) or not os.path.isfile(file):
+            return self._send({"error": "Not found."}, status=404)
+        with open(file, "rb") as handle:
+            self._send(handle.read(), kind)
+
+    def _export(self, scan_id, what):
+        record = self.app.record(scan_id)
+        place = re.sub(r"[^\w\- ]+", "", record.get("building") or "").strip().replace(" ", "_")
+        stem = "%sPingSweep_%s" % (place + "_" if place else "", record["started"][:16].replace("T", "_").replace(":", "-"))
+        if what == "scan.csv":
+            return self._send(export.scan_csv(record), "text/csv; charset=utf-8", name=stem + ".csv")
+        if what == "scan.xlsx":
+            return self._send(export.scan_xlsx(record), XLSX, name=stem + ".xlsx")
+        result = self.app.comparison(scan_id)
+        body = export.compare_xlsx(result, lambda h: compare.found_values(h, self.app.classifier))
+        self._send(body, XLSX, name=stem.replace("PingSweep", "List_Comparison") + ".xlsx")
+
+    def _post(self):
+        size = int(self.headers.get("Content-Length") or 0)
+        # Browsers do not let another website add this header, so it proves the page is ours.
+        if self.headers.get("X-Ping-Sweep") != "1" or size > 100_000_000:
+            self.close_connection = True
+            return self._send({"error": "Not allowed."}, status=403)
+        raw = self.rfile.read(size)
+        app, path = self.app, self.path
+        if path == "/api/workbook/upload":
+            name = unquote(self.headers.get("X-File-Name") or "Master list")[:200]
+            return self._send(app.set_book(data=raw, name=name))
+        try:
+            body = json.loads(raw or b"{}")
+            assert isinstance(body, dict)
+        except (ValueError, AssertionError):
+            raise StoreError("The app received a request it could not read.")
+        if path == "/api/scan/start":
+            return self._send(app.start(body))
+        if path == "/api/scan/stop":
+            if app.live:
+                app.live.stop.set()
+            return self._send({"ok": True})
+        if path == "/api/scan/delete":
+            app.store.delete_scan(body.get("id"))
+            return self._send({"scans": app.store.scans()})
+        if path == "/api/workbook/path":
+            return self._send(app.set_book(path=str(body.get("path") or "")))
+        if path == "/api/settings":
+            return self._send(app.store.save_settings(body))
+        if path == "/api/profile/save":
+            key = app.store.save_profile(body.get("key"), body.get("profile") or {})
+            return self._send({"key": key, "profiles": app.store.profiles()})
+        if path == "/api/profile/delete":
+            app.store.delete_profile(body.get("key"))
+            return self._send({"profiles": app.store.profiles(), "settings": app.store.settings()})
+        if path == "/api/corrections":
+            return self._send(app.store.save_corrections(body.get("items") or []))
+        if path == "/api/vendors/update":
+            return self._send(app.update_vendors())
+        if path == "/api/quit":
+            self.close_connection = True
+            self._send({"ok": True})
+            return app.quit.set()
+        self._send({"error": "Not found."}, status=404)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows, address reuse would let two copies share one port.
+    allow_reuse_address = sys.platform != "win32"

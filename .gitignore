@@ -1,0 +1,26 @@
+# Personal data: scans, profiles, device names, settings and backups
+data/
+backups/
+data.zip
+*data*.zip
+Network_Scanner_backup_*.zip
+
+# Excel lists and exports
+*.xls
+*.xlsx
+*.xlsm
+~$*
+
+# Built or downloaded, not source
+/python/
+/out*/
+*.zip
+*.nupkg
+__pycache__/
+*.pyc
+*.log
+.work/
+
+# Private or made on the spot by the tests
+tests/private_words.txt
+tests/test-*.pem

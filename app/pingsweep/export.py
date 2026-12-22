@@ -1,0 +1,99 @@
+"""Excel and CSV exports."""
+import csv
+import io
+
+COLUMNS = (("ip", "IP"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("hostname", "Hostname"),
+           ("type", "Device Type"), ("model", "Model"), ("range", "Range"), ("web", "Web Page"),
+           ("portNames", "Open Ports"), ("title", "Web Page Title"), ("server", "Web Server"),
+           ("cert", "HTTPS Certificate"), ("banner", "Service Greeting"), ("netbios", "Windows Name"),
+           ("foundBy", "Found By"), ("ttl", "TTL"), ("rtt", "Response (ms)"))
+
+
+def _cell_text(value):
+    text = "" if value is None else str(value)
+    return "".join(c for c in text if c >= " " or c == "\t")
+
+
+def scan_csv(record):
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow([label for _, label in COLUMNS])
+    for host in record["hosts"]:
+        row = [_cell_text(host.get(key)) for key, _ in COLUMNS]
+        # Keep a spreadsheet from running device-supplied text as a formula.
+        writer.writerow(["'" + c if c[:1] in "=+-@\t" and c else c for c in row])
+    return ("\ufeff" + out.getvalue()).encode("utf-8")
+
+
+def _sheet(book, title, headers, rows, first):
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    sheet = book.active if first else book.create_sheet()
+    sheet.title = title
+    sheet.append(headers)
+    for number, row in enumerate(rows, 2):
+        for column, value in enumerate(row, 1):
+            cell = sheet.cell(number, column)
+            if isinstance(value, (int, float)):
+                cell.value = value
+            elif value not in (None, ""):
+                cell.value = _cell_text(value)
+                cell.data_type = "s"  # never a formula
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1F4E79")
+    for column in range(1, len(headers) + 1):
+        width = max([len(str(headers[column - 1]))] + [len(str(r[column - 1] or "")) for r in rows])
+        sheet.column_dimensions[get_column_letter(column)].width = min(60, width + 3)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+
+
+def _save(book):
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def scan_xlsx(record):
+    from openpyxl import Workbook
+    book = Workbook()
+    _sheet(book, "Devices", [label for _, label in COLUMNS],
+           [[h.get(key) for key, _ in COLUMNS] for h in record["hosts"]], True)
+    about = [("Building", record.get("building")), ("Profile", record.get("profile")),
+             ("Addresses scanned", record["range"]), ("Started", record["started"].replace("T", " ")),
+             ("Finished", record["finished"].replace("T", " ")), ("Devices found", len(record["hosts"])),
+             ("Result", {"done": "Complete", "cancelled": "Stopped early"}.get(record["state"], "Ended with an error"))]
+    _sheet(book, "About this scan", ["Item", "Value"], about + [("Note", n) for n in record["notes"]], False)
+    return _save(book)
+
+
+def new_row(item, values):
+    """One undocumented device, in the master list's column order."""
+    room = item["row"]["room"] if item["row"] else ""
+    return [item["ip"], values["mac"], values["hostname"], values["maker"], values["model"],
+            item["host"]["type"] if item["host"]["type"] != "Unknown" else "", "", room, ""]
+
+
+MASTER_HEADERS = ["IP", "MAC Address", "Hostname", "Manufacturer", "Model", "Type", "SN", "Room", "Other"]
+
+
+def compare_xlsx(result, values_for):
+    from openpyxl import Workbook
+    book, labels = Workbook(), result["labels"]
+    items = result["items"]
+    _sheet(book, "Missing details", ["Sheet", "Row", "IP", "Room", "Field", "Value to add"],
+           [[i["row"]["sheet"], i["row"]["row"], i["ip"], i["row"]["room"], f["field"], f["found"]]
+            for i in items for f in i["fills"]], True)
+    _sheet(book, "Not documented", MASTER_HEADERS,
+           [new_row(i, values_for(i["host"])) for i in items if i["status"] in ("new", "open")], False)
+    rows = []
+    for i in items:
+        host, row = i["host"] or {}, i["row"] or {}
+        rows.append([labels[i["status"]], i["ip"], host.get("mac"), row.get("macListed"), host.get("hostname"),
+                     row.get("hostname"), host.get("vendor"), row.get("maker"), row.get("model"), row.get("type"),
+                     row.get("room"), row.get("sheet"), row.get("row"), i["detail"], row.get("note")])
+    _sheet(book, "Full comparison", ["Result", "IP", "MAC found", "MAC listed", "Hostname found", "Hostname listed",
+                                     "Manufacturer found", "Manufacturer listed", "Model listed", "Type listed",
+                                     "Room", "Sheet", "Row", "Detail", "Your note"], rows, False)
+    return _save(book)

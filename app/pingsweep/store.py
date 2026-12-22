@@ -1,0 +1,227 @@
+"""Everything kept in the data folder: settings, profiles, corrections, scans."""
+import json
+import os
+import re
+import shutil
+import threading
+
+from .netutil import RangeError, norm_mac, parse_ranges
+from .rules import check_rule
+
+NUMBERS = {"workers": (1, 256), "pingTimeout": (100, 10000), "pingAttempts": (1, 5),
+           "tcpTimeout": (100, 10000), "fallbackTimeout": (50, 5000), "webTimeout": (500, 20000)}
+
+
+class StoreError(ValueError):
+    pass
+
+
+def read_json(path, fallback=None):
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return fallback
+    except (OSError, ValueError) as error:
+        raise StoreError("Could not read %s: %s" % (os.path.basename(path), error))
+
+
+def write_json(path, value):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(value, handle, indent=2, ensure_ascii=False)
+    os.replace(temp, path)
+
+
+class Store:
+    def __init__(self, defaults, data):
+        self.defaults, self.data = defaults, data
+        self.lock = threading.RLock()
+        self.profiles_dir = os.path.join(data, "profiles")
+        self.scans_dir = os.path.join(data, "scans")
+        os.makedirs(self.scans_dir, exist_ok=True)
+        os.makedirs(self.profiles_dir, exist_ok=True)
+        if not any(name.endswith(".json") for name in os.listdir(self.profiles_dir)):
+            for name in os.listdir(os.path.join(defaults, "profiles")):
+                shutil.copyfile(os.path.join(defaults, "profiles", name), os.path.join(self.profiles_dir, name))
+        for name in ("settings.json", "vendor_corrections.json"):
+            if not os.path.exists(os.path.join(data, name)):
+                shutil.copyfile(os.path.join(defaults, name), os.path.join(data, name))
+
+    # --- settings ------------------------------------------------------------
+    def settings(self):
+        merged = read_json(os.path.join(self.defaults, "settings.json"))
+        merged.update(read_json(os.path.join(self.data, "settings.json"), {}))
+        return merged
+
+    def scan_settings(self):
+        settings = self.settings()
+        settings["portList"] = self.parse_ports(settings["ports"])
+        return settings
+
+    @staticmethod
+    def parse_ports(text):
+        ports = []
+        for part in re.split(r"[,\s]+", str(text).strip()):
+            if not part:
+                continue
+            if not part.isdigit() or not 1 <= int(part) <= 65535:
+                raise StoreError('"%s" is not a port number.' % part)
+            if int(part) not in ports:
+                ports.append(int(part))
+        if len(ports) > 100:
+            raise StoreError("Enter no more than 100 ports.")
+        return ports
+
+    def save_settings(self, changes):
+        with self.lock:
+            settings = self.settings()
+            for key, value in changes.items():
+                if key not in settings:
+                    continue
+                if key in NUMBERS:
+                    low, high = NUMBERS[key]
+                    try:
+                        value = int(value)
+                    except (TypeError, ValueError):
+                        raise StoreError("Enter whole numbers in the scan settings.")
+                    if not low <= value <= high:
+                        raise StoreError("%s must be between %d and %d." % (key, low, high))
+                elif key == "ports":
+                    value = ", ".join(str(p) for p in self.parse_ports(value))
+                elif key == "activeProfile" and value not in self.profiles():
+                    raise StoreError("That profile no longer exists.")
+                settings[key] = value
+            write_json(os.path.join(self.data, "settings.json"), settings)
+            return settings
+
+    # --- profiles --------------------------------------------------------------
+    def profiles(self):
+        found = {}
+        for name in sorted(os.listdir(self.profiles_dir)):
+            if name.endswith(".json"):
+                try:
+                    profile = read_json(os.path.join(self.profiles_dir, name))
+                    found[name[:-5]] = self.clean_profile(profile)
+                except (StoreError, AttributeError, TypeError) as error:
+                    found[name[:-5]] = {"name": name[:-5], "buildings": [], "rules": [], "problem": str(error)}
+        return found
+
+    @staticmethod
+    def clean_profile(profile):
+        name = str(profile.get("name") or "").strip()[:80]
+        if not name:
+            raise StoreError("Give the profile a name.")
+        buildings = []
+        for item in profile.get("buildings") or []:
+            clean = {k: str(item.get(k) or "").strip()[:500] for k in ("name", "static", "dhcp", "block", "note")}
+            if not any(clean.values()):
+                continue
+            if not clean["name"]:
+                raise StoreError("Give every building a name.")
+            for key, label in (("static", "static range"), ("dhcp", "DHCP range"), ("block", "whole block")):
+                try:
+                    parse_ranges(clean[key])
+                except RangeError as error:
+                    raise StoreError("%s, %s: %s" % (clean["name"], label, error))
+            buildings.append(clean)
+        names = [b["name"].lower() for b in buildings]
+        if len(set(names)) < len(names):
+            raise StoreError("Two buildings have the same name.")
+        try:
+            rules = [check_rule(r) for r in profile.get("rules") or []]
+        except ValueError as error:
+            raise StoreError(str(error))
+        return {"name": name, "buildings": buildings, "rules": rules}
+
+    def _profile_path(self, key):
+        if not re.fullmatch(r"[\w\-. ]{1,80}", key or "") or key.startswith("."):
+            raise StoreError("That profile name cannot be used.")
+        return os.path.join(self.profiles_dir, key + ".json")
+
+    def save_profile(self, key, profile):
+        with self.lock:
+            clean = self.clean_profile(profile)
+            if not key:
+                base = re.sub(r"[^a-z0-9]+", "-", clean["name"].lower()).strip("-")[:60] or "profile"
+                # Avoid names Windows reserves, such as con or nul.
+                key = base = "profile-" + base if re.fullmatch(r"con|prn|aux|nul|(com|lpt)\d", base) else base
+                number = 2
+                while os.path.exists(self._profile_path(key)):
+                    key, number = "%s-%d" % (base, number), number + 1
+            write_json(self._profile_path(key), clean)
+            return key
+
+    def delete_profile(self, key):
+        with self.lock:
+            profiles = self.profiles()
+            if key not in profiles:
+                raise StoreError("That profile no longer exists.")
+            if len(profiles) == 1:
+                raise StoreError("Keep at least one profile.")
+            os.remove(self._profile_path(key))
+            if self.settings()["activeProfile"] == key:
+                self.save_settings({"activeProfile": next(k for k in profiles if k != key)})
+
+    # --- manufacturer corrections -------------------------------------------------
+    def corrections(self):
+        return read_json(os.path.join(self.data, "vendor_corrections.json"), [])
+
+    def save_corrections(self, items):
+        clean = {}
+        for item in items:
+            prefix = re.sub(r"[\s:.\-]", "", str(item.get("prefix") or "")).upper()
+            vendor = str(item.get("vendor") or "").strip()[:100]
+            if not prefix and not vendor:
+                continue
+            if not re.fullmatch(r"[0-9A-F]{6,12}", prefix):
+                raise StoreError('"%s" is not a MAC prefix. Enter 6 to 12 hex digits, such as 00-12-5F.'
+                                 % item.get("prefix"))
+            if not vendor:
+                raise StoreError("Enter a manufacturer for %s." % item.get("prefix"))
+            clean[prefix] = {"prefix": prefix, "vendor": vendor, "type": str(item.get("type") or "").strip()[:100]}
+        result = [clean[k] for k in sorted(clean)]
+        write_json(os.path.join(self.data, "vendor_corrections.json"), result)
+        return result
+
+    # --- scans -----------------------------------------------------------------------
+    def _scan_path(self, scan_id):
+        if not re.fullmatch(r"[\w\-]{1,60}", scan_id or ""):
+            raise StoreError("That scan does not exist.")
+        return os.path.join(self.scans_dir, scan_id + ".json")
+
+    def save_scan(self, record):
+        write_json(self._scan_path(record["id"]), record)
+
+    def scan(self, scan_id):
+        record = read_json(self._scan_path(scan_id))
+        if not record:
+            raise StoreError("That scan does not exist.")
+        return record
+
+    def scans(self):
+        found = []
+        for name in sorted(os.listdir(self.scans_dir), reverse=True):
+            if name.endswith(".json"):
+                try:
+                    r = read_json(os.path.join(self.scans_dir, name))
+                    found.append({k: r.get(k) for k in ("id", "profile", "building", "kind", "range",
+                                                        "state", "started", "finished", "thorough")}
+                                 | {"found": len(r["hosts"])})
+                except (StoreError, KeyError, TypeError):
+                    continue
+        return found
+
+    def delete_scan(self, scan_id):
+        try:
+            os.remove(self._scan_path(scan_id))
+        except FileNotFoundError:
+            pass
+
+    def previous(self, record):
+        """The newest earlier finished scan that covered the same addresses."""
+        for item in self.scans():
+            if item["id"] < record["id"] and item["state"] == "done" and item["range"] == record["range"]:
+                return self.scan(item["id"])
+        return None
