@@ -14,6 +14,11 @@ LABELS = {"workers": "Addresses checked at once", "pingTimeout": "Ping wait", "p
           "tcpTimeout": "Port wait", "fallbackTimeout": "Quick port wait", "webTimeout": "Web page wait"}
 NUMBERS = {"workers": (1, 256), "pingTimeout": (100, 10000), "pingAttempts": (1, 5),
            "tcpTimeout": (100, 10000), "fallbackTimeout": (50, 5000), "webTimeout": (500, 20000)}
+# Choices that fill in the numbers above and the extra check of silent addresses. "normal" is whatever defaults/settings.json says.
+SPEEDS = {
+    "gentle": {"workers": 16, "pingTimeout": 1200, "pingAttempts": 2, "tcpTimeout": 1000, "fallbackTimeout": 500, "webTimeout": 4000, "extraCheck": False},
+    "thorough": {"workers": 64, "pingTimeout": 1500, "pingAttempts": 3, "tcpTimeout": 1500, "fallbackTimeout": 700, "webTimeout": 5000, "extraCheck": True},
+}
 
 
 class StoreError(ValueError):
@@ -59,6 +64,13 @@ class Store:
         merged.update(read_json(os.path.join(self.data, "settings.json"), {}))
         return merged
 
+    def scan_defaults(self):
+        """The original scan settings, and the numbers behind each speed choice."""
+        original = read_json(os.path.join(self.defaults, "settings.json"))
+        numbers = {key: original[key] for key in (*NUMBERS, "extraCheck")}
+        return {"original": dict(numbers, ports=original["ports"], askDevices=original["askDevices"]),
+                "speeds": dict(SPEEDS, normal=numbers)}
+
     def scan_settings(self):
         settings = self.settings()
         settings["portList"] = self.parse_ports(settings["ports"])
@@ -92,6 +104,8 @@ class Store:
                         raise StoreError("Enter whole numbers in the scan settings.")
                     if not low <= value <= high:
                         raise StoreError("%s must be between %d and %d." % (LABELS[key], low, high))
+                elif key in ("askDevices", "extraCheck"):
+                    value = bool(value)
                 elif key == "ports":
                     value = ", ".join(str(p) for p in self.parse_ports(value))
                 elif key == "activeProfile" and value not in self.profiles():
@@ -162,6 +176,11 @@ class Store:
                 except RangeError as error:
                     raise StoreError("%s, %s: %s" % (clean["name"], label, error))
             buildings.append(clean)
+        skip = str(profile.get("skip") or "").strip()[:2000]
+        try:
+            parse_ranges(skip)
+        except RangeError as error:
+            raise StoreError("Addresses to skip: %s" % error)
         names = [b["name"].lower() for b in buildings]
         if len(set(names)) < len(names):
             raise StoreError("Two locations have the same name.")
@@ -169,7 +188,7 @@ class Store:
             rules = [check_rule(r) for r in profile.get("rules") or []]
         except ValueError as error:
             raise StoreError(str(error))
-        return {"name": name, "buildings": buildings, "rules": rules}
+        return {"name": name, "buildings": buildings, "rules": rules, "skip": skip}
 
     def _profile_path(self, key):
         if not re.fullmatch(r"[\w\-. ]{1,80}", key or "") or key.startswith("."):

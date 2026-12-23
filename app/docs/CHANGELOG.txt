@@ -1,6 +1,22 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.4.0  (2026-12-23)
+-------------------------
+- Addresses to skip: each profile can list addresses or ranges that a scan
+  never contacts. Listed devices at those addresses are not called missing.
+- Scan speed: choose Gentle, Normal or Thorough in Scan settings to fill in the
+  numbers. You can still change each one.
+- Reset to defaults in Scan settings.
+- A "?" beside each scan setting explains what it does, when to change it and
+  a suggested value.
+- "Since last scan" also says when nothing changed: "No change", or "Same IP"
+  when a MAC address could not be read.
+- The tabs at the top have icons and outlines, and the open tab is filled in.
+- "Start scan" has its own line below the range and its note.
+- The "Thorough scan" box on the Scan tab moved to Scan settings as "Check
+  silent addresses once more". The Thorough speed turns it on.
+
 1.3.0  (2026-12-23)
 -------------------------
 - Better device types from hostnames: Crestron transmitters, receivers and

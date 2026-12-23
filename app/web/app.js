@@ -127,9 +127,10 @@ function checkRange() {
     hint.className = "hint wide";
     if (!text) { hint.textContent = "Type a network such as 10.40.8.0/24, or a range such as 10.40.8.10-10.40.8.254."; return; }
     try {
-      const r = await api("/api/check?range=" + encodeURIComponent(text));
+      const r = await api("/api/check?range=" + encodeURIComponent(text) + "&profile=" + encodeURIComponent(S.settings.activeProfile));
       if (text !== $("#range").value.trim()) return;
       const parts = [plural(r.total, "address", "addresses") + "."];
+      if (r.skipped) parts.push(`${r.skipped.toLocaleString()} more on your skip list will not be contacted.`);
       if (r.connected === "yes") parts.push(`This computer is on this network (${r.adapterIp}), so MAC addresses are available.`);
       else {
         hint.classList.add("warn");
@@ -155,7 +156,7 @@ $("#scan-form").onsubmit = tryDo(async e => {
   e.preventDefault();
   const b = buildingOf();
   const body = { range: $("#range").value, kind: kind(), building: b?.name || "", static: b?.static || "", dhcp: b?.dhcp || "",
-    thorough: $("#thorough").checked, profileKey: S.settings.activeProfile };
+    profileKey: S.settings.activeProfile };
   let reply = await api("/api/scan/start", body);
   if (reply.confirm) {
     const text = (reply.confirm.private ? "" : "Some of these are public internet addresses, not a private network. Only scan networks you are allowed to. ")
@@ -280,7 +281,8 @@ const changeOf = h => scan.previous?.changes[h.ip] || "";
 const forced = () => new Set(S.settings.shownColumns || []);
 const hasData = key => key === "ip" || !!scan && [...scan.hosts.values()].some(h => valueOf(h, key) !== "" && valueOf(h, key) !== null);
 const isShown = key => !hidden().has(key) && (forced().has(key) || !scan || scan.state === "running" || hasData(key));
-const valueOf = (h, key) => key === "change" ? changeOf(h) : h[key] ?? "";
+const sinceLast = h => changeOf(h) || scan.previous?.same[h.ip] || "";
+const valueOf = (h, key) => key === "change" ? sinceLast(h) : h[key] ?? "";
 
 function fillShow() {
   $("#show").replaceChildren(...[["", "All devices"], ["Static", "Static range"], ["DHCP", "DHCP range"], ["changed", "Changed since last scan"],
@@ -358,7 +360,7 @@ function cell(h, key) {
   if (key === "ip") return el("td", { class: "num" }, el("button", { class: "plain", style: "padding:0", onclick: e => { e.stopPropagation(); showDevice(h); } }, h.ip), h.self ? el("div", { class: "muted" }, "This computer") : null,
     h.silent ? el("div", { class: "muted" }, "No answer when checked again") : null);
   if (key === "range" && v) return el("td", {}, el("span", { class: "tag " + (v === "Static" ? "info" : "") }, v));
-  if (key === "change" && v) return el("td", {}, el("span", { class: "tag warn-tag" }, v));
+  if (key === "change" && v) return el("td", {}, el("span", { class: changeOf(h) ? "tag warn-tag" : "muted" }, v));
   if (key === "web" && v) return el("td", { class: "num" }, el("a", { href: v, target: "_blank", rel: "noreferrer noopener" }, "Open"));
   if (key === "type" && !h.complete && scan.state === "running") return el("td", { class: "muted" }, "Checking\u2026");
   return el("td", { class: ["mac", "ttl", "rtt"].includes(key) ? "num" : "long" }, String(v));
@@ -373,7 +375,7 @@ function showDevice(h) {
   const name = el("input", { type: "text", value: h.myName || "", maxlength: 100 }), note = el("textarea", { maxlength: 2000 });
   note.value = h.note || "";
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && `${h.hostname} (${h.nameSource})`],
-    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", changeOf(h)],
+    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
     ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
     ["Found by", h.foundBy], ["Response", h.rtt === null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem],
@@ -740,9 +742,10 @@ function drawProfile() {
   const name = el("input", { type: "text", value: p.name });
   const buildings = editor([{ key: "name", label: "Location" }, { key: "static", label: "Static range", hint: "10.40.8.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
     { key: "block", label: "Whole block (for Custom)" }, { key: "note", label: "Note" }], p.buildings, "Add location");
+  const skip = el("input", { type: "text", value: p.skip || "", placeholder: "10.40.8.5, 10.40.8.20-10.40.8.30" });
   const rules = editor([{ key: "field", label: "Look in", options: FIELDS }, { key: "contains", label: "For this text" }, { key: "type", label: "Then call it" }], p.rules, "Add device rule");
   const store = async (saveKey, profileName) => {
-    const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: rules.read().filter(x => x.contains || x.type) } });
+    const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: rules.read().filter(x => x.contains || x.type), skip: skip.value } });
     S.profiles = r.profiles;
     editing = r.key;
     if (r.key === S.settings.activeProfile) fillProfile(); else listProfiles();
@@ -753,6 +756,7 @@ function drawProfile() {
     el("label", { class: "field", style: "max-width:340px;margin-bottom:12px" }, "Profile to edit", pick),
     el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
     el("label", { class: "field", style: "max-width:340px" }, "Profile name", name), el("h3", {}, "Locations"), buildings.node,
+    el("h3", {}, "Addresses to skip"), el("label", { class: "field" }, "Scans with this profile never contact these addresses or ranges. Separate them with commas.", skip),
     el("h3", {}, "Device rules"), el("p", { class: "muted" }, "Your rules are checked before the built-in ones, which are listed under Built-in rules."), rules.node,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => { await store(key, name.value); say("Saved the profile."); }) }, "Save profile"),
       el("button", { onclick: tryDo(async () => { await store("", name.value === p.name ? p.name + " copy" : name.value); say("Made a new profile. You are now editing it."); }) }, "Save as a new profile"),
@@ -829,21 +833,77 @@ function drawVendors() {
   drawn("vendors");
 }
 
+const SPEEDS = [["gentle", "Gentle: fewer addresses at once"], ["normal", "Normal"], ["thorough", "Thorough: wait longer and check again"]];
+/* What each scan setting does and when to change it. Suggested numbers are added from the speed choices. */
+const TIPS = {
+  speed: "Fills in the settings below for you. Normal suits most networks. Use Gentle if scans strain the network or devices. Use Thorough if devices are missing. It is slower, mostly on networks this computer is not connected to.",
+  workers: "How many addresses are asked at the same time. On your own network the app uses twice this number. Lower it if scans miss devices on slow Wi-Fi or strain the network. Raising it makes scans faster.",
+  pingTimeout: "How long to wait for a reply to each ping, in milliseconds (1000 is one second). Raise it if devices on slow Wi-Fi or distant networks are missed.",
+  pingAttempts: "How many times to ping an address before moving on. Raise it if devices show up in some scans and not in others.",
+  tcpTimeout: "How long to wait for a device's ports to answer. Raise it if devices are found but their ports or web pages are missing.",
+  fallbackTimeout: "Used only on networks this computer is not connected to. When an address ignores ping, the app tries a few common ports for this long. Raise it if devices there are missed.",
+  webTimeout: "How long to wait for a device's web page, which often gives its model. Raise it if slow devices show no page title or model.",
+  ports: "The ports checked on every device that is found. Open ports help identify a device. Add one if your equipment uses a port that is not listed. A longer list makes scans slower.",
+  reservedWords: "Used by Compare with list. A row in your Excel list with one of these words is treated as reserved, so it is not reported as missing. Add any other words you use for this.",
+  extraCheck: "Waits three seconds, then asks silent addresses once more. This helps most on networks this computer is not connected to, where it also tries more ports. Suggested: off, unless devices are missing. Thorough turns it on.",
+  askDevices: "Helps find a device's name, maker and model. Suggested: on. Turn it off if you only want to find addresses and open ports.",
+};
+/* A small "?" that shows a tip on hover, on keyboard focus or when clicked. */
+function tip(name, text) {
+  const id = "tip-" + name, bubble = el("span", { class: "tip", id, role: "tooltip", hidden: true }, text);
+  const hide = () => { bubble.hidden = true; };
+  const show = () => {
+    $$(".tip").forEach(t => t.hidden = true);
+    bubble.hidden = false;
+    const at = button.getBoundingClientRect(), size = bubble.getBoundingClientRect();
+    bubble.style.left = Math.max(8, Math.min(at.left - 12, innerWidth - size.width - 8)) + "px";
+    bubble.style.top = (at.bottom + size.height + 12 > innerHeight ? at.top - size.height - 6 : at.bottom + 6) + "px";
+  };
+  const button = el("button", { type: "button", class: "help", "aria-label": "About this setting", "aria-describedby": id,
+    onclick: show, onfocus: show, onblur: hide, onmouseenter: show, onmouseleave: () => { if (document.activeElement !== button) hide(); },
+    onkeydown: e => { if (e.key === "Escape" && !bubble.hidden) { e.preventDefault(); e.stopPropagation(); hide(); } } }, "?");
+  return [button, bubble];
+}
+$("#settings-body").addEventListener("scroll", () => $$(".tip").forEach(t => t.hidden = true));
+
 function drawScanSettings() {
-  const s = S.settings, number = (k, label) => el("label", { class: "field" }, label, el("input", { type: "text", inputmode: "numeric", "data-s": k, value: s[k] }));
-  const box = $("#set-scan");
+  const s = S.settings, { original, speeds } = S.scanDefaults, box = $("#set-scan");
+  const tipFor = k => TIPS[k] + (k in speeds.normal && k !== "extraCheck" ? ` Suggested: ${speeds.normal[k]} (Gentle ${speeds.gentle[k]}, Thorough ${speeds.thorough[k]}).` : "");
+  const field = (k, label, node, style) => {
+    node.id = "scan-" + k;
+    return el("div", { class: "field", style }, el("span", { class: "with-tip" }, el("label", { for: node.id }, label), tip(k, tipFor(k))), node);
+  };
+  const text = (k, label) => field(k, label, el("input", { type: "text", "data-s": k, value: s[k] }), "margin-top:12px");
+  const number = (k, label) => field(k, label, el("input", { type: "text", inputmode: "numeric", "data-s": k, value: s[k], oninput: () => showSpeed() }));
+  const check = (k, label) => el("div", { class: "check", style: "margin-top:12px" },
+    el("input", { type: "checkbox", id: "scan-" + k, "data-s": k, checked: s[k], onchange: () => showSpeed() }), el("span", {}, el("label", { for: "scan-" + k }, label), " ", tip(k, tipFor(k))));
+  const input = k => $(`[data-s=${k}]`, box);
+  const read = k => input(k).type === "checkbox" ? input(k).checked : input(k).value.trim();
+  const put = values => {
+    for (const [k, v] of Object.entries(values)) input(k).type === "checkbox" ? input(k).checked = v : input(k).value = v;
+    showSpeed(); markUnsaved();
+  };
+  const speed = el("select", { "data-pick": true, onchange: () => { if (speeds[speed.value]) put(speeds[speed.value]); } },
+    SPEEDS.map(([v, t]) => el("option", { value: v }, t)), el("option", { value: "custom", disabled: true }, "Custom"));
+  const showSpeed = () => {
+    speed.value = SPEEDS.map(x => x[0]).find(n => Object.entries(speeds[n]).every(([k, v]) => String(read(k)) === String(v))) || "custom";
+  };
   box.replaceChildren(el("h2", {}, "Scan settings"),
+    field("speed", "Scan speed", speed, "max-width:340px;margin-bottom:12px"),
     el("div", { class: "numbers" }, number("workers", "Addresses checked at once"), number("pingTimeout", "Ping wait (ms)"), number("pingAttempts", "Ping attempts"),
       number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
-    el("label", { class: "field", style: "margin-top:12px" }, "Ports to check", el("input", { type: "text", "data-s": "ports", value: s.ports })),
-    el("label", { class: "field", style: "margin-top:12px" }, "Words that mark a row in your list as reserved or not deployed", el("input", { type: "text", "data-s": "reservedWords", value: s.reservedWords })),
-    el("label", { class: "check", style: "margin-top:12px" }, el("input", { type: "checkbox", id: "ask-devices", checked: s.askDevices }), "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP). The app never signs in or changes a device."),
+    check("extraCheck", "Check silent addresses once more (slower)"),
+    text("ports", "Ports to check"), text("reservedWords", "Words that mark a row in your list as reserved or not deployed"),
+    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP). The app never signs in or changes a device."),
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
-      const body = Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, i.value.trim()]));
-      S.settings = await api("/api/settings", { ...body, askDevices: $("#ask-devices").checked });
+      S.settings = await api("/api/settings", Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, read(i.dataset.s)])));
       drawScanSettings(); say("Saved the scan settings.");
-    }) }, "Save scan settings")));
-  drawn("scan");
+    }) }, "Save scan settings"),
+    el("button", { onclick: () => {
+      put(original);
+      say("Filled in the original scan settings. Your reserved words were not changed. Choose Save scan settings to keep them.");
+    } }, "Reset to defaults")));
+  showSpeed(); drawn("scan");
 }
 
 /* ---------- start ---------- */

@@ -36,12 +36,16 @@ At home or on any other network, switch the profile at the top right to
 General. It scans the network you are connected to.
 
 On your own network, addresses that stay silent are checked again automatically.
-"Thorough scan" waits a moment and checks them once more.
+If devices are still missing, choose Thorough under Settings, Scan settings.
 
 Click a device for everything the scan learned about it. There you can give it
 your own name and notes, or choose "Check again" to rescan only that device. If
 it does not answer, its earlier details are kept. Scans are saved
 automatically, and each one is compared with the last scan of the same range.
+
+"Since last scan" says New, "Was at" an earlier address, Different device, or No
+change. "Same IP" means something answered at the same address, but a MAC address
+was missing, so the app can't tell if it is the same device.
 
 Columns with nothing in them are hidden. Tick one under Columns to keep it.
 
@@ -92,6 +96,7 @@ button, and the app asks before closing if something is not saved.
 Profiles       Locations, ranges and your own device rules. Example Campus is
                one profile. Add others for other sites. "Profile to edit" picks
                which one you are changing, not which one you scan with.
+               "Addresses to skip" lists addresses a scan never contacts.
 Built-in rules Every rule the app uses to name a device type, in the order they
                are checked. You can change the name a rule gives. To look for
                different text, add your own rule under Profile.
@@ -101,8 +106,10 @@ Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
                last update" goes back. This needs internet. Your MAC addresses
                are never sent anywhere.
                Your own corrections are kept separately and always win.
-Scan settings  Speed, waiting times and which ports to check. If scans miss
-               devices on slow Wi-Fi, lower "Addresses checked at once".
+Scan settings  Speed, waiting times and which ports to check. "Scan speed"
+               fills in the numbers for you, and "Reset to defaults" brings
+               back the original ones. Save to keep either. Point at the "?"
+               beside a setting for what it does and a suggested value.
 Appearance     Light, Dark or Use system setting.
 Backup         Saves everything in the data folder as one zip file. To use it,
                quit the app and extract the zip into the Network Scanner folder.
@@ -140,4 +147,5 @@ Windows shows a warning    Right-click the zip, choose Properties, tick
                            Unblock, then extract it again.
 The browser does not open  Go to the address shown in the black window.
 No MAC addresses           You are not connected to that network.
-Few or no devices          Check the location, then try a thorough scan.
+Few or no devices          Check the location, then choose Thorough under
+                           Settings, Scan settings.

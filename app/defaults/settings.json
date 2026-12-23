@@ -7,6 +7,7 @@
   "fallbackTimeout": 300,
   "webTimeout": 2500,
   "askDevices": true,
+  "extraCheck": false,
   "workbookPath": "",
   "hiddenColumns": null,
   "shownColumns": [],

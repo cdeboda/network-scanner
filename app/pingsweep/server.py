@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import compare, export, osnet, workbook
-from .netutil import MAX_ADDRESSES, RangeError, all_private, count, int_ip, merge, parse_ranges
+from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, merge, parse_ranges, subtract
 from .devices import Devices
 from .rules import Classifier
 from .scanner import Scan
@@ -60,21 +60,34 @@ class App:
         return record
 
     # --- scanning ---------------------------------------------------------------
-    def check(self, text):
-        ranges = merge(parse_ranges(text))
-        if not ranges:
+    def skip_list(self, profile_key):
+        """Addresses this profile must never contact. A profile that can't be read stops the scan."""
+        profile = self.store.profiles().get(profile_key, {})
+        if profile.get("problem"):
+            raise StoreError("This profile's file has a problem, so its list of addresses to skip can't be read. "
+                             "Fix it in Settings first. " + profile["problem"])
+        return profile.get("skip", "")
+
+    def check(self, text, skip=""):
+        asked = merge(parse_ranges(text))
+        if not asked:
             raise RangeError("Enter a network or an address range.")
+        ranges = subtract(asked, parse_ranges(skip))
+        if not ranges:
+            raise RangeError("Every address in this range is on this profile's list of addresses to skip.")
         nics = osnet.adapters()
         direct = [n for n in nics if any(n["first"] <= a and b <= n["last"] for a, b in ranges)]
         whole = all(any(n["first"] <= a and b <= n["last"] for n in nics) for a, b in ranges)
         total = count(ranges)
         return {"total": total, "private": all_private(ranges), "tooMany": total > MAX_ADDRESSES,
+                "skipped": count(asked) - total,
                 "connected": "yes" if whole else "part" if direct else "no",
                 "adapter": direct[0]["name"] if direct else "", "adapterIp": direct[0]["ip"] if direct else "",
                 "ranges": [[int_ip(a), int_ip(b)] for a, b in ranges]}
 
     def start(self, body):
-        info = self.check(body.get("range"))
+        body["skip"] = self.skip_list(body.get("profileKey", ""))
+        info = self.check(body.get("range"), body["skip"])
         if info["tooMany"]:
             raise StoreError("That is %s addresses. Scan no more than %s at a time."
                              % (format(info["total"], ","), format(MAX_ADDRESSES, ",")))
@@ -112,6 +125,9 @@ class App:
                 raise StoreError("That device is not in this scan.")
             if not self.newest_for(record):
                 raise StoreError("This is an older scan. Open the newest one to check a device again.")
+            skip = self.skip_list(record.get("profileKey", ""))
+            if contains(parse_ranges(skip), ip_int(ip)):
+                raise StoreError("This address is on the profile's list of addresses to skip.")
             self.refreshing = True
         try:
             old = record["hosts"][place]
@@ -212,7 +228,7 @@ class App:
 
     def state(self):
         live = self.live
-        return {"version": self.version, "settings": self.store.settings(), "profiles": self.store.profiles(),
+        return {"version": self.version, "settings": self.store.settings(), "scanDefaults": self.store.scan_defaults(), "profiles": self.store.profiles(),
                 "corrections": self.store.corrections(), "builtInRules": self.classifier.listing(), "vendors": self.vendors.info(),
                 "adapters": osnet.adapters(), "workbook": self.book_info(), "scans": self.store.scans(),
                 "live": live.id if live and live.state == "running" else "", "dataFolder": self.data_dir}
@@ -292,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(app.vendors.changes_csv(query.get("token")), "text/csv; charset=utf-8",
                               name="Vendor_list_changes.csv")
         if path == "/api/check":
-            return self._send(app.check(query.get("range")))
+            return self._send(app.check(query.get("range"), app.skip_list(query.get("profile", ""))))
         if path == "/api/vendor-status":
             return self._send({"status": app.vendor_status})
         found = re.fullmatch(r"/api/scan/([\w\-]+)", path)

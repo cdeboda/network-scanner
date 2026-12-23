@@ -65,6 +65,20 @@ def merge(ranges):
     return [tuple(r) for r in merged]
 
 
+def subtract(ranges, skip):
+    """The parts of ranges that are not in skip."""
+    left = merge(ranges)
+    for low, high in merge(skip):
+        kept = []
+        for first, last in left:
+            if first < low:
+                kept.append((first, min(last, low - 1)))
+            if last > high:
+                kept.append((max(first, high + 1), last))
+        left = kept
+    return left
+
+
 def count(ranges):
     return sum(last - first + 1 for first, last in ranges)
 

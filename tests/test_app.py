@@ -29,6 +29,10 @@ class Ranges(unittest.TestCase):
         for bad in ("", "x", "10.40.8.300", "10.40.8.9-10.40.8.1", "10.40.8.0/33"):
             with self.assertRaises(n.RangeError): n.parse_range(bad)
         self.assertEqual(n.count(n.merge(n.parse_ranges("10.0.0.1-5, 10.0.0.4-9"))), 9)
+    def test_subtract(self):
+        t = lambda a, b: n.range_text(n.subtract(n.parse_ranges(a), n.parse_ranges(b)))
+        self.assertEqual(t("10.0.0.1-10", "10.0.0.1, 10.0.0.4-5, 10.0.0.9-20, 10.9.0.1"), "10.0.0.2-10.0.0.3, 10.0.0.6-10.0.0.8")
+        self.assertEqual((t("10.0.0.1-10", ""), t("10.0.0.1-3, 10.0.0.7", "10.0.0.0/24"), t("10.0.0.1-3, 10.0.0.7-9", "10.0.0.2-8")), ("10.0.0.1-10.0.0.10", "", "10.0.0.1, 10.0.0.9"))
     def test_label(self):
         s, d = n.parse_ranges("10.40.8.0/24"), n.parse_ranges("10.40.9.0-10.40.15.254")
         self.assertEqual([scanner.label_for(n.ip_int(i), s, d) for i in ("10.40.8.9", "10.40.9.0", "10.9.0.1")], ["Static", "DHCP", ""])
@@ -159,8 +163,9 @@ class Compare(unittest.TestCase):
         part = compare.with_list(rec([], state="cancelled"), b, CLS); self.assertEqual(part["items"], [])
     def test_previous(self):
         old = rec([host("1.1.1.1", "00-00-01-00-00-01"), host("1.1.1.2", "00-00-01-00-00-02"), host("1.1.1.3")], id="a")
-        p = compare.with_previous(rec([host("1.1.1.1", "00-00-01-00-00-01"), host("1.1.1.9", "00-00-01-00-00-02"), host("1.1.1.4")]), old)
-        self.assertEqual(p["changes"], {"1.1.1.9": "Was at 1.1.1.2", "1.1.1.4": "New"}); self.assertEqual([h["ip"] for h in p["gone"]], ["1.1.1.3"])
+        p = compare.with_previous(rec([host("1.1.1.1", "00-00-01-00-00-01"), host("1.1.1.9", "00-00-01-00-00-02"), host("1.1.1.4")], rng="1.1.1.0/24"), old)
+        self.assertEqual(p["changes"], {"1.1.1.9": "Was at 1.1.1.2", "1.1.1.4": "New"}); self.assertEqual([h["ip"] for h in p["gone"]], ["1.1.1.3"]); self.assertEqual(p["same"], {"1.1.1.1": "No change"})
+        p = compare.with_previous(rec([host("1.1.1.1"), host("1.1.1.3"), host("1.1.1.2", "00-00-01-00-00-07")], rng="1.1.1.0/24"), old); self.assertEqual((p["same"], p["changes"]), ({"1.1.1.1": "Same IP", "1.1.1.3": "Same IP"}, {"1.1.1.2": "Different device"}))
     def test_formula_safe(self):
         r = rec([host("1.1.1.1", title="=cmd|' /C calc'!A0", hostname="a\x07b")])
         cell = [c for c in load_workbook(io.BytesIO(export.scan_xlsx(r)))["Devices"][2] if c.value and "cmd" in str(c.value)][0]
@@ -214,6 +219,14 @@ class ArpFirst(unittest.TestCase):
              mock.patch.object(scanner.osnet, "ping", lambda ip, *a, **k: (True, 64, 1.0) if ip == "10.0.0.3" else (False, None, None)), mock.patch.object(scanner.Scan, "_describe", lambda self, h: None, create=True):
             s = scanner.Scan({"range": "10.0.0.1-6"}, dict(json.load(open(os.path.join(DEF, "settings.json"))), portList=[]), lambda h: h); s.thread.start(); s.thread.join(30)
         self.assertEqual((s.state, sorted(s.hosts)), ("done", ["10.0.0.1", "10.0.0.2", "10.0.0.3"]), s.error)
+    def test_extra_check(self):
+        """The extra check of silent addresses follows the setting."""
+        conf = json.load(open(os.path.join(DEF, "settings.json")))
+        for on in (False, True):
+            stages = []
+            with mock.patch.object(scanner.osnet, "adapters", lambda: []), mock.patch.object(scanner.Scan, "_discover", lambda self, v, stage: stages.append(stage)):
+                s = scanner.Scan({"range": "10.0.0.1"}, dict(conf, portList=[], extraCheck=on), lambda h: h); s.thread.start(); s.thread.join(30)
+            self.assertEqual((s.state, stages), ("done", ["first"] + ["thorough"] * on))
 
 class Web(unittest.TestCase):
     @classmethod
@@ -252,6 +265,22 @@ class Web(unittest.TestCase):
         self.assertIn("'=Loop", self.call("/api/export/%s/scan.csv" % sid)[1].decode("utf-8-sig"))
         for f in ("scan.xlsx", "scan.csv"): self.assertEqual(self.call("/api/export/%s/%s" % (sid, f))[0], 200)
         self.assertEqual(self.call("/api/compare/" + sid)[0], 400); self.assertEqual(json.loads(self.call("/api/state")[1])["scans"][0]["id"], sid)
+    def test_skip(self):
+        """Skipped addresses are never contacted, by a scan or by Check again, and are not called missing."""
+        st = self.app.store; key = json.loads(self.call("/api/profile/save", {"key": "", "profile": {"name": "Skips", "skip": "127.0.0.2, 127.0.0.4-5"}})[1])["key"]
+        self.assertEqual(self.call("/api/profile/save", {"key": key, "profile": {"name": "Skips", "skip": "nope"}})[0], 400)
+        c = json.loads(self.call("/api/check?range=127.0.0.1-5&profile=" + key)[1]); self.assertEqual((c["total"], c["skipped"]), (2, 3))
+        st.save_scan(rec([host("127.0.0.2"), host("127.0.0.3")], rng="127.0.0.1-127.0.0.5", id="20200101-000000-001", profileKey=key))
+        asked, real = [], scanner.Scan._discover
+        def spy(self, value, stage): asked.append(value & 255); return real(self, value, stage) if value & 255 == 1 else None
+        with mock.patch.object(scanner.Scan, "_discover", spy):
+            sid = json.loads(self.call("/api/scan/start", {"range": "127.0.0.1-5", "profileKey": key, "skip": ""})[1])["id"]; self.app.live.thread.join(30); self.app.live.filed.wait(5)
+            self.assertEqual(set(asked), {1, 3}); r = json.loads(self.call("/api/scan/" + sid)[1])
+            self.assertEqual((r["range"], r["skipped"], [g["ip"] for g in r["previous"]["gone"]]), ("127.0.0.1-127.0.0.5", 3, ["127.0.0.3"])); self.assertIn("3 addresses", " ".join(r["notes"]))
+            r["hosts"].append(host("127.0.0.4")); st.save_scan(r); asked.clear()
+            self.assertEqual(self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.4"})[0], 400); self.assertEqual(self.call("/api/scan/start", {"range": "127.0.0.4", "profileKey": key})[0], 400)
+            path = st._profile_path(key); open(path, "w").write("{broken"); self.assertEqual(self.call("/api/scan/start", {"range": "127.0.0.1", "profileKey": key})[0], 400); self.assertEqual(asked, [])
+        os.remove(path)
     def test_backup(self):
         code, raw = self.call("/api/backup.zip"); self.assertEqual(code, 200); z = zipfile.ZipFile(io.BytesIO(raw)); names = z.namelist()
         self.assertTrue({"data/settings.json", "data/devices.json", "data/profiles/general.json"} <= set(names)); self.assertTrue(all(x.startswith("data/") and ".." not in x for x in names))

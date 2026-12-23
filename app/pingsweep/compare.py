@@ -128,19 +128,23 @@ def with_previous(record, before):
     old_ip = {h["ip"]: h for h in before["hosts"]}
     new_macs = {h["mac"] for h in record["hosts"] if h["mac"]}
     new_ips = {h["ip"] for h in record["hosts"]}
-    changes = {}
+    changes, same = {}, {}
     for host in record["hosts"]:
         past = old_ip.get(host["ip"])
         if host["mac"] and past and past["mac"] == host["mac"]:
-            continue
-        if host["mac"] and host["mac"] in old_mac:
+            same[host["ip"]] = "No change"
+        elif host["mac"] and host["mac"] in old_mac:
             changes[host["ip"]] = "Was at %s" % old_mac[host["mac"]]["ip"]
         elif not past:
             changes[host["ip"]] = "New"
         elif host["mac"] and past["mac"]:
             changes[host["ip"]] = "Different device"
+        else:  # a MAC is missing from one of the scans, so this may not be the same device
+            same[host["ip"]] = "Same IP"
     gone = [h for h in before["hosts"]
             if (h["mac"] not in new_macs if h["mac"] and new_macs else h["ip"] not in new_ips)]
+    # An address left out of this scan, such as one now on the skip list, says nothing about its device.
+    gone = [h for h in gone if contains(record["ranges"], ip_int(h["ip"]))]
     if record["state"] != "done":
         gone = []
-    return {"id": before["id"], "started": before["started"], "changes": changes, "gone": gone}
+    return {"id": before["id"], "started": before["started"], "changes": changes, "same": same, "gone": gone}

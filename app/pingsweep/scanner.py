@@ -7,7 +7,7 @@ from datetime import datetime
 
 from . import fingerprint as fp
 from . import osnet
-from .netutil import contains, count, fmt_mac, int_ip, ip_int, merge, parse_ranges, range_text
+from .netutil import contains, count, fmt_mac, int_ip, ip_int, merge, parse_ranges, range_text, subtract
 from .rules import model_from
 
 FALLBACK_PORTS = (80, 443, 445, 22, 9100)
@@ -37,21 +37,26 @@ def label_for(value, static, dhcp):
 class Scan:
     def __init__(self, request, settings, identify):
         """identify(host) fills in vendor, device type and model."""
-        self.ranges = merge(parse_ranges(request["range"]))
+        asked = merge(parse_ranges(request["range"]))
+        self.ranges = subtract(asked, parse_ranges(request.get("skip")))  # skipped addresses are never contacted
         self.total = count(self.ranges)
+        skipped = count(asked) - self.total
         self.static = parse_ranges(request.get("static"))
         self.dhcp = parse_ranges(request.get("dhcp"))
         self.settings, self.identify = settings, identify
-        self.thorough = bool(request.get("thorough"))
+        self.thorough = bool(settings.get("extraCheck"))
         self.started = datetime.now()
         self.id = self.started.strftime("%Y%m%d-%H%M%S-") + "%03d" % (self.started.microsecond // 1000)
         self.meta = {"profile": request.get("profile", ""), "building": request.get("building", ""),
-                     "kind": request.get("kind", "custom"), "range": range_text(self.ranges),
-                     "ranges": self.ranges, "thorough": self.thorough}
+                     "kind": request.get("kind", "custom"), "range": range_text(asked),
+                     "ranges": self.ranges, "skipped": skipped, "thorough": self.thorough}
         self.state, self.phase, self.error = "running", "Looking for devices", ""
         self.checked, self.described = 0, 0
         self.hosts, self.versions, self.version = {}, {}, 0
         self.removed, self.notes = {}, []
+        if skipped:
+            self.notes.append("%s on this profile's skip list %s not contacted." % (
+                "1 address" if skipped == 1 else format(skipped, ",") + " addresses", "was" if skipped == 1 else "were"))
         self.finished, self.saved, self.filed = None, False, threading.Event()
         self.step, self.bar = [0, 0], (0, 0.6)
         self.lock, self.stop = threading.Lock(), threading.Event()
