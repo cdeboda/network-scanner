@@ -24,6 +24,7 @@ def _rule(key, kind, why, test):
 # Clues that are only used when no rule recognized a name. VAGUE ones come after the
 # rules marked "last", which know no more than who made a part inside the device.
 FALLBACK = (
+    _rule("tplink-smart-home", "Kasa or Tapo smart home device", "Answers as a Kasa or Tapo device", lambda h, p: h.get("smartHome")),
     _rule("answers-pjlink", "Projector or display", "Answers PJLink", lambda h, p: h.get("pjlink")),
     _rule("printer-port", "Printer", "Printer port open", lambda h, p: p & {9100, 515}),
     _rule("video-port", "Camera or video device", "Video streaming port open", lambda h, p: 554 in p),

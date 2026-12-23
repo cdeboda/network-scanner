@@ -1,4 +1,5 @@
 """Run a scan in background threads and hand out live results."""
+import re
 import threading
 import time
 from collections import Counter
@@ -253,7 +254,7 @@ class Scan:
                 "range": label_for(value, self.static, self.dhcp), "ports": [], "portNames": "",
                 "web": "", "hostname": "", "nameSource": "", "netbios": "", "title": "", "server": "",
                 "realm": "", "cert": "", "banner": "", "pjlink": "", "maker": "", "pjModel": "",
-                "upnpModel": "", "announced": "", "services": "",
+                "upnpModel": "", "smartHome": False, "announced": "", "services": "",
                 "model": "", "self": bool(nic and ip == nic["ip"]), "complete": False}
 
     def _describe(self, first):
@@ -274,6 +275,7 @@ class Scan:
                 "%d %s" % (p, PORT_NAMES[p]) if p in PORT_NAMES else str(p) for p in ports)
             page = asks.submit(self._pages, ip, ports)
             described = asks.submit(fp.upnp, ip, 1.5) if polite else None
+            smart = asks.submit(fp.tplink, ip, 1.8) if polite and re.search(r"\bTP-?Link\b", first.get("vendor") or "", re.I) else None
             greetings = [(p, asks.submit(fp.greeting, ip, p, 1.2)) for p in (23, 22) if polite and p in ports]
             projector = asks.submit(fp.pjlink, ip, 2) if polite and 4352 in ports else None
 
@@ -283,8 +285,9 @@ class Scan:
             host.update(page.result())
             texts = {p: job.result() for p, job in greetings}
             info = projector.result() if projector else {}
-            heard = heard.result() if heard else {"host": "", "name": "", "services": ""}
+            heard = heard.result() if heard else {"host": "", "name": "", "services": "", "model": ""}
             described = described.result() if described else {"name": "", "maker": "", "model": ""}
+            smart = smart.result() if smart else {"name": "", "model": ""}
             if not self.stop.is_set():
                 # Something was listening but said nothing: ask once more, on its own.
                 if host["web"] and not any(host[k] for k in ("title", "server", "realm", "cert")):
@@ -296,9 +299,10 @@ class Scan:
             host["banner"] = " | ".join(t for t in texts.values() if t)
             host["pjlink"], host["pjModel"] = info.get("pjlink", ""), info.get("model", "")
             host["services"] = heard["services"]
-            host["announced"] = heard["name"] or described["name"]
+            host["announced"] = heard["name"] or smart["name"] or described["name"]
             host["maker"] = info.get("maker", "") or described["maker"]
-            host["upnpModel"] = described["model"]
+            host["upnpModel"] = smart["model"] or heard["model"] or described["model"]
+            host["smartHome"] = bool(smart["model"])
             try:
                 dns = name.result(timeout=6)
             except FutureTimeout:

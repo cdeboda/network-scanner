@@ -115,7 +115,7 @@ tr.click { cursor: pointer; }
 .found input { margin-top: 4px; }
 .preview { margin: 14px 0; } .preview ul { max-height: 18vh; overflow: auto; }
 a.button { display: inline-block; background: var(--accent); color: var(--accent-text); border-radius: 6px; padding: 7px 13px; font-weight: 600; text-decoration: none; }
-#show-type { max-width: 260px; }
+#show-type, #show-maker, #devices-maker { max-width: 260px; }
 .icon { padding: 5px 7px; line-height: 0; }
 #settings { width: min(1120px, 96vw); height: min(780px, 90vh); max-width: none; padding: 0; overflow: hidden; }
 #settings[open] { display: grid; grid-template: auto minmax(0, 1fr) / 226px minmax(0, 1fr); }

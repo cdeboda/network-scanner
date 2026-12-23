@@ -47,7 +47,7 @@ def cast():
     t=['_googlecast','_tcp','local']; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('0.0.0.0',5353))
     while 1:
         d,a=s.recvfrom(9000)
-        s.sendto(struct.pack('>HHHHHH',0,0x8400,0,2,0,0)+rr(t,12,e(['cc-1']+t))+rr(['cc-1']+t,16,bytes([17])+b'fn=Living Room TV'),a)
+        s.sendto(struct.pack('>HHHHHH',0,0x8400,0,2,0,0)+rr(t,12,e(['cc-1']+t))+rr(['cc-1']+t,16,bytes([17])+b'fn=Living Room TV'+bytes([18])+b'md=Google Nest Hub'),a)
 def ssdp():
     s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('0.0.0.0',1900))
     while 1:

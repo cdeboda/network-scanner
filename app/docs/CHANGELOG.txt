@@ -1,6 +1,16 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.5.0  (2026-12-23)
+-------------------------
+- Recognizes TP-Link Kasa and Tapo switches, plugs, lights, cameras and hubs, and
+  shows their model. Older ones also give the name you chose in the Kasa app.
+  The app only asks TP-Link devices, only reads, and never signs in.
+- Shows the model of Google Nest speakers and displays, Chromecasts and other
+  Google Cast devices.
+- Filter by manufacturer in scan results and on the Devices page. Different
+  registered names of one maker are grouped together.
+
 1.4.1  (2026-12-23)
 -------------------------
 - Clearer layout for starting a scan: location first, then addresses and range,

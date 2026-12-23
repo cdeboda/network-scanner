@@ -6,6 +6,7 @@ certificate, its Windows (NetBIOS) name, and PJLink projector information.
 """
 import html
 import http.client
+import json
 import re
 import select
 import socket
@@ -13,6 +14,7 @@ import ssl
 import struct
 import time
 import warnings
+import zlib
 from urllib.parse import urljoin, urlsplit
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -222,6 +224,87 @@ def pjlink(ip, timeout):
     return result
 
 
+# Newer Kasa and Tapo devices only answer a question that carries a public key. The private half
+# of this one was thrown away: the parts of the answer it would unlock are not needed.
+TPLINK_KEY = """-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvg7HU5jBFKVzQNQ3xLWy
+XQGqEcC8nAQgVLN1QywsNZ6OH9SBXOVGpbWx9+5AWvvzUK+dh01cDEDXeYHd/Hmy
+aF8D1KqL8uHYyArjusBDwdCSeNjRxDKORa99UhtH2TF/06goGuXacv2F69Lb0tap
+8cMvn6i/eIuYh+LerW5V7WjncrILl+Ym5Zr8Gn/UURaI8FT8kVqrr2scEj2vuTHy
+40zrgDYUw6sa93bPxE4sxFr4p30rz985G1WCXXQ4G4dChbdzx5y5sw2pTvql6Wvk
+hGrmPmd+bIwWEZL943W/s3yOQZ6pvhoMhWPx2nEMOxLygK799lWs5FycxMkaRwn/
+DwIDAQAB
+-----END PUBLIC KEY-----
+"""
+
+
+def _tplink_scramble(data, reading=False):
+    key, out = 171, bytearray()
+    for byte in data:
+        out.append(byte ^ key)
+        key = byte if reading else out[-1]
+    return bytes(out)
+
+
+def _tplink_question():
+    body = json.dumps({"params": {"rsa_key": TPLINK_KEY}}).encode()
+    head = struct.pack(">BBHHBBI", 2, 0, 1, len(body), 17, 0, 0x4E533031)
+    check = zlib.crc32(head + struct.pack(">I", 0x5A6B7C8D) + body)
+    return head + struct.pack(">I", check) + body
+
+
+def tplink(ip, timeout, ports=(9999, 20002)):
+    """Ask a Kasa or Tapo device for its model and the name given in its app.
+
+    Both questions only read. Older devices answer the first with much more, including where the
+    home is, so everything but the model and name is dropped here.
+    """
+    result = {"name": "", "model": ""}
+    questions = (_tplink_scramble(b'{"system":{"get_sysinfo":{}}}'), _tplink_question())
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            start = time.monotonic()
+            deadline = start + timeout
+            sends = [start, start + timeout / 3]  # Wi-Fi drops packets, so ask a second time
+            while (now := time.monotonic()) < deadline:
+                if sends and now >= sends[0]:
+                    sends.pop(0)
+                    for port, question in zip(ports, questions):
+                        try:
+                            sock.sendto(question, (ip, port))
+                        except ConnectionResetError:
+                            pass
+                sock.settimeout(max(0.01, (sends[0] if sends else deadline) - time.monotonic()))
+                try:
+                    data, sender = sock.recvfrom(8192)
+                except (TimeoutError, ConnectionResetError):  # Windows reports a closed port as a reset
+                    continue
+                if sender[0] != ip or sender[1] not in ports:
+                    continue
+                name, model = _tplink_answer(data, sender[1] == ports[0])
+                result["name"], result["model"] = result["name"] or name, result["model"] or model
+                if model:
+                    if name:
+                        break
+                    sends, deadline = [], min(deadline, time.monotonic() + 0.3)  # the other may know the name
+    except OSError:
+        pass
+    return result
+
+
+def _tplink_answer(data, older):
+    try:
+        if older:
+            info = json.loads(_tplink_scramble(data, True))["system"]["get_sysinfo"]
+            name, model = info.get("alias"), info.get("model")
+        else:
+            info = json.loads(data[16:])["result"]
+            name, model = "", info.get("device_model")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return "", ""
+    return clean(name, 80), clean(str(model or "").split("(")[0], 40)  # HS200(US) is an HS200
+
+
 def netbios(ip, timeout):
     """Return (name, mac) from a NetBIOS node status request."""
     query = (struct.pack(">HHHHHH", 0x5053, 0, 1, 0, 0, 0) + b"\x20" + b"CK" + b"A" * 30 +
@@ -277,9 +360,9 @@ def _dns_labels(data, pos):
 def announced(ip, timeout, port=5353):
     """Ask a device directly for its Bonjour (mDNS) names.
 
-    Returns {"host", "name", "services"}. The question goes only to this device.
+    Returns {"host", "name", "services", "model"}. The question goes only to this device.
     """
-    result = {"host": "", "name": "", "services": ""}
+    result = {"host": "", "name": "", "services": "", "model": ""}
     reverse = ".".join(reversed(ip.split("."))) + ".in-addr.arpa"
     query = struct.pack(">HHHHHH", 0x5053, 0, 1 + len(NAMED_SERVICES), 0, 0, 0)
     for name in (reverse,) + NAMED_SERVICES:
@@ -326,10 +409,12 @@ def _read_announcement(data, reverse, names, result):
             names.setdefault(owner, clean(instance.split("@", 1)[-1]))
         elif kind == 16 and "._googlecast._tcp" in owner:
             end, item = pos + size, pos
-            while item < end:  # the friendly name is the fn= entry
+            while item < end:  # the friendly name is the fn= entry, and the model is md=
                 text = data[item + 1:item + 1 + data[item]]
                 if text.startswith(b"fn="):
                     names["_googlecast._tcp.local"] = clean(text[3:].decode("utf-8", "replace"))
+                elif text.startswith(b"md="):
+                    result["model"] = clean(text[3:].decode("utf-8", "replace"), 60)
                 item += 1 + data[item]
         pos += size
 

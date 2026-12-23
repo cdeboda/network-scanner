@@ -174,7 +174,7 @@ async function follow(id) {
   scan = { id, state: "running", hosts: new Map(), notes: [], meta: {}, previous: null };
   $("#start").disabled = true; $("#stop").disabled = false;
   $("#progress").hidden = $("#results").hidden = false; $("#start-here").hidden = true;
-  $("#gone").hidden = true; $("#search").value = $("#show-type").value = ""; fillShow();
+  $("#gone").hidden = true; $("#search").value = $("#show-type").value = $("#show-maker").value = ""; fillShow();
   let since = 0, misses = 0;
   while (scan.id === id) {
     let r;
@@ -210,7 +210,7 @@ async function openScan(id, quiet) {
   const r = await api("/api/scan/" + id);
   scan = { id, state: r.state, hosts: new Map(r.hosts.map(h => [h.ip, h])), notes: r.notes, meta: r, started: r.started, previous: r.previous };
   $("#results").hidden = false; $("#start-here").hidden = true;
-  if (!quiet) $("#search").value = $("#show-type").value = "";
+  if (!quiet) $("#search").value = $("#show-type").value = $("#show-maker").value = "";
   fillShow(); drawResults();
 }
 
@@ -290,16 +290,22 @@ function fillShow() {
     ["unknown", "Unknown manufacturer"], ["web", "Has a web page"]]
     .filter(([v]) => v !== "changed" || scan?.previous).map(([v, t]) => el("option", { value: v }, t)));
 }
-function fillTypes(hosts) {
-  // Rebuilt only when the list of types changes, so an open dropdown is left alone.
-  const box = $("#show-type"), counts = new Map();
-  hosts.forEach(h => counts.set(h.type, (counts.get(h.type) || 0) + 1));
-  const rows = [...counts].sort((a, b) => a[0].localeCompare(b[0])), key = JSON.stringify(rows), chosen = box.value;
-  if (box.dataset.key === key || (scan.state === "running" && document.activeElement === box)) return;
+// One maker often has several registered names, such as TP-LINK TECHNOLOGIES CO.,LTD. and TP-Link Systems Inc.
+const maker = h => {
+  const name = h.vendor || "Unknown";
+  return name.replace(/[\s,.]+(inc|incorporated|llc|ltd|limited|co|corp|corporation|company|gmbh|ag|technology|technologies|systems)\b\.?(?=$|[\s,.])/gi, "").replace(/[\s,.]+$/, "") || name;
+};
+function fillFilter(box, all, names, busy) {
+  // Rebuilt only when the list changes, so an open dropdown is left alone. Names that differ only in case count as one.
+  const counts = new Map(), chosen = box.value;
+  names.forEach(t => { const k = "t:" + t.toLowerCase(), row = counts.get(k) || [t, 0]; row[1]++; counts.set(k, row); });
+  const rows = [...counts].sort((a, b) => a[1][0].localeCompare(b[1][0])), key = JSON.stringify(rows);
+  if (box.dataset.key === key || (busy && document.activeElement === box)) return;
   box.dataset.key = key;
-  box.replaceChildren(el("option", { value: "" }, "All device types"), ...rows.map(([t, n]) => el("option", { value: "t:" + t }, `${t} (${n})`)));
-  box.value = counts.has(chosen.slice(2)) ? chosen : "";
+  box.replaceChildren(el("option", { value: "" }, all), ...rows.map(([k, [t, n]]) => el("option", { value: k }, `${t} (${n})`)));
+  box.value = counts.has(chosen) ? chosen : "";
 }
+const passes = (box, name) => !box.value || box.value === "t:" + name.toLowerCase();
 function drawColumns() {
   $("#columns > div").replaceChildren(...COLUMNS.map(([key, label]) => el("label", { class: "check" },
     el("input", { type: "checkbox", checked: isShown(key), onchange: tryDo(async e => {
@@ -333,11 +339,11 @@ function drawResults() {
       label + (sort.key === key ? (sort.dir > 0 ? " \u25B4" : " \u25BE") : ""))))));
 
   const words = $("#search").value.toLowerCase().split(/\s+/).filter(Boolean), show = $("#show").value;
-  fillTypes(hosts);
-  const type = $("#show-type").value;
+  fillFilter($("#show-type"), "All device types", hosts.map(h => h.type), scan.state === "running");
+  fillFilter($("#show-maker"), "All manufacturers", hosts.map(maker), scan.state === "running");
   const rows = hosts.filter(h => {
     if ((show === "Static" || show === "DHCP") && h.range !== show) return false;
-    if (type && "t:" + h.type !== type) return false;
+    if (!passes($("#show-type"), h.type) || !passes($("#show-maker"), maker(h))) return false;
     if (show === "changed" && !changeOf(h)) return false;
     if (show === "unknown" && h.vendor && h.vendor !== "Unknown") return false;
     if (show === "web" && !h.web) return false;
@@ -371,7 +377,7 @@ function cell(h, key) {
   if (key === "type" && !h.complete && scan.state === "running") return el("td", { class: "muted" }, "Checking\u2026");
   return el("td", { class: ["mac", "ttl", "rtt"].includes(key) ? "num" : "long" }, String(v));
 }
-$("#search").oninput = $("#show").onchange = $("#show-type").onchange = drawResults;
+$("#search").oninput = $("#show").onchange = $("#show-type").onchange = $("#show-maker").onchange = drawResults;
 $("#to-compare").onclick = () => { compareId = scan.id; openTab("compare"); };
 document.addEventListener("click", e => $$("details.menu[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest("a")) d.open = false; }));
 
@@ -527,7 +533,9 @@ async function showDevices() {
 }
 function drawDevices() {
   const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), { key, dir } = knownSort;
+  fillFilter($("#devices-maker"), "All manufacturers", known.map(maker));
   const rows = known.filter(d => {
+    if (!passes($("#devices-maker"), maker(d))) return false;
     const text = [d.myName, d.note, ...d.ips, d.mac, d.vendor, d.hostname, d.announced, d.model, d.type].join(" ").toLowerCase();
     return words.every(w => text.includes(w));
   });
@@ -541,7 +549,7 @@ function drawDevices() {
   });
   $("#devices-title").textContent = `${profile().name}: ${plural(known.length, "device")}`;
   const box = $("#devices-body");
-  if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, known.length ? "No devices match this search." : "Run a scan with this profile and its devices will be listed here."));
+  if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, known.length ? "No devices match this search or filter." : "Run a scan with this profile and its devices will be listed here."));
   box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
     el("thead", {}, el("tr", {}, KNOWN.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },
       el("button", { onclick: () => {
@@ -556,7 +564,7 @@ function drawDevices() {
       el("td", { class: "long" }, d.note)))))));
   sizable($("table", box), "devices", KNOWN.map(c => c[0]));
 }
-$("#devices-search").oninput = drawDevices;
+$("#devices-search").oninput = $("#devices-maker").onchange = drawDevices;
 $("#devices-order").onchange = e => { const [key, dir] = e.target.value.split(":"); sortKnown(key, +dir); };
 
 /* ---------- compare ---------- */
@@ -932,7 +940,7 @@ function drawScanSettings() {
       number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
     check("extraCheck", "Check silent addresses once more (slower)"),
     text("ports", "Ports to check"), text("reservedWords", "Words that mark a row in your list as reserved or not deployed"),
-    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP). The app never signs in or changes a device."),
+    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa and Tapo). The app never signs in or changes a device."),
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, read(i.dataset.s)])));
       drawScanSettings(); say("Saved the scan settings.");

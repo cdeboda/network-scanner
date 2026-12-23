@@ -1,5 +1,5 @@
 """python3 -I tests/test_app.py   (no network access needed)"""
-import csv, http.server, io, json, os, re, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
+import zlib, csv, http.server, io, json, os, re, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from unittest import mock
@@ -80,7 +80,7 @@ class Rules(unittest.TestCase):
 class BuiltIn(unittest.TestCase):
     def test_listing(self):
         raw = json.load(open(os.path.join(DEF, "device_rules.json"), encoding="utf-8"))["rules"]; rows = CLS.listing()
-        self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 7)
+        self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 8)
         for r in raw:
             for w in r["words"]: self.assertRegex(w + " x", re.compile(r["match"], re.I) if not r["match"].endswith("$") or w[:5] == "Epson" else ".")
     def test_maker_and_profile(self):
@@ -113,13 +113,30 @@ class Announce(unittest.TestCase):
     def test_bonjour(self):
         enc = lambda name: b"".join(bytes([len(p.encode())]) + p.encode() for p in name) + b"\0"
         rr = lambda owner, kind, body: enc(owner) + struct.pack(">HHIH", kind, 1, 9, len(body)) + body
-        cast = ["_googlecast", "_tcp", "local"]; txt = b"\x05id=ab" + bytes([17]) + b"fn=Living Room TV"
+        cast = ["_googlecast", "_tcp", "local"]; txt = b"\x05id=ab" + bytes([17]) + b"fn=Living Room TV" + bytes([18]) + b"md=Google Nest Hub"
         body = rr("1.0.0.127.in-addr.arpa".split("."), 12, enc(["tv", "local"])) + rr(cast, 12, enc(["Chromecast-ab"] + cast)) + rr(["Chromecast-ab"] + cast, 16, txt)
         got = fingerprint.announced("127.0.0.1", .4, self.serve(lambda q: struct.pack(">HHHHHH", 0x5053, 0x8400, 0, 3, 0, 0) + body))
-        self.assertEqual(got, {"host": "tv.local", "name": "Living Room TV", "services": "_googlecast._tcp."})
+        self.assertEqual(got, {"host": "tv.local", "name": "Living Room TV", "services": "_googlecast._tcp.", "model": "Google Nest Hub"})
         for junk in (b"", b"\xff" * 40, struct.pack(">HHHHHH", 0, 0, 0, 1, 0, 0) + b"\xc0\x0c"):
             self.assertEqual(fingerprint.announced("127.0.0.1", .2, self.serve(lambda q: junk))["name"], "")
         self.assertIn("Google Cast", CLS.device_type(host("1.1.1.1", **{"services": got["services"]}))[0])
+    def test_tplink(self):
+        scramble, ask = fingerprint._tplink_scramble, lambda old, new=None, t=.6: fingerprint.tplink("127.0.0.1", t, (self.serve(old), self.serve(new) if new else 9))
+        def old(q):
+            self.assertEqual(json.loads(scramble(q, True)), {"system": {"get_sysinfo": {}}})
+            return scramble(json.dumps({"system": {"get_sysinfo": {"alias": "Porch Light", "model": "HS200(US)", "latitude_i": 407000, "longitude_i": -740000}}}).encode())
+        self.assertEqual(ask(old), {"name": "Porch Light", "model": "HS200"})
+        def new(q):
+            size, crc = struct.unpack(">H", q[4:6])[0], struct.unpack(">I", q[12:16])[0]; self.assertEqual((size, q[:4]), (len(q) - 16, b"\2\0\0\1"))
+            self.assertEqual(crc, zlib.crc32(q[:12] + bytes.fromhex("5A6B7C8D") + q[16:])); self.assertIn("BEGIN PUBLIC KEY", json.loads(q[16:])["params"]["rsa_key"])
+            return b"x" * 16 + json.dumps({"error_code": 0, "result": {"device_model": "KS225(US)", "device_type": "SMART.KASASWITCH", "mac": "x"}}).encode()
+        self.assertEqual(ask(lambda q: b"junk", new), {"name": "", "model": "KS225"}); self.assertEqual(ask(old, new), {"name": "Porch Light", "model": "HS200"} )
+        for junk in (b"", b"\xff" * 50, scramble(b"[]"), scramble(b'{"system": 5}'), scramble(b'{"system":{"get_sysinfo":{"alias":[1],"model":null}}}')): self.assertEqual(ask(lambda q: junk)["model"], "")
+        t = lambda **k: CLS.device_type(host("1.1.1.1", **k))[0]
+        for m, want in {"HS200": "Kasa smart switch", "KS220M": "Kasa smart switch", "HS103": "Kasa smart plug", "KP303": "Kasa smart power strip or double outlet", "P110M": "Tapo smart plug", "S505D": "Tapo smart switch",
+                        "C210": "Tapo camera or doorbell", "KL430": "Kasa smart light"}.items():
+            self.assertEqual(t(vendor="TP-Link Systems Inc.", model=m), want); self.assertEqual(t(vendor="TP-LINK TECHNOLOGIES CO.,LTD.", hostname=m + ".lan"), want)
+        self.assertEqual(t(vendor="TP-Link Systems Inc.", hostname="Archer_C1200"), "Network equipment"); self.assertEqual(t(vendor="TP-Link Systems Inc."), "Network equipment"); self.assertNotIn("Tapo", t(vendor="Dell Inc.", hostname="C200"))
     def test_upnp(self):
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(*a): pass
