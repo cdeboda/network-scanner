@@ -610,8 +610,10 @@ async function showDevices() {
 }
 function drawDevices() {
   const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), { key, dir } = knownSort;
-  fillFilter($("#devices-maker"), "All manufacturers", known.map(maker));
-  const rows = known.filter(d => {
+  $("#devices-hide").checked = S.settings.hideRandom;
+  const listed = S.settings.hideRandom ? known.filter(d => d.myName || d.note || d.vendor !== "Private or randomized MAC") : known;
+  fillFilter($("#devices-maker"), "All manufacturers", listed.map(maker));
+  const rows = listed.filter(d => {
     if (!passes($("#devices-maker"), maker(d))) return false;
     const text = [d.myName, d.note, ...d.ips, d.mac, d.vendor, d.hostname, d.announced, d.model, d.type].join(" ").toLowerCase();
     return words.every(w => text.includes(w));
@@ -624,9 +626,9 @@ function drawDevices() {
     if (!x !== !y) return x ? -1 : 1;  // blanks last, either way
     return x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" }) * dir || byIp(a, b);
   });
-  $("#devices-title").textContent = `${profile().name}: ${plural(known.length, "device")}`;
+  $("#devices-title").textContent = `${profile().name}: ${plural(listed.length, "device")}${listed.length < known.length ? `, ${known.length - listed.length} hidden` : ""}`;
   const box = $("#devices-body");
-  if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, known.length ? "No devices match this search or filter." : "Run a scan with this profile and its devices will be listed here."));
+  if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, listed.length ? "No devices match this search or filter." : known.length ? "Every device here has a randomized MAC address and is hidden." : "Run a scan with this profile and its devices will be listed here."));
   const cols = ordered("devices", KNOWN);
   const cells = d => ({
     myName: el("td", { class: "long" }, el("button", { class: d.myName ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d, !d.myName) }, d.myName || "Add a name")),
@@ -646,6 +648,10 @@ function drawDevices() {
   sizable($("table", box), "devices", cols.map(c => c[0]));
 }
 $("#devices-search").oninput = $("#devices-maker").onchange = drawDevices;
+$("#devices-hide").onchange = tryDo(async e => {
+  S.settings.hideRandom = e.target.checked; drawDevices();
+  await api("/api/settings", { hideRandom: S.settings.hideRandom });
+});
 $("#devices-order").onchange = e => { const [key, dir] = e.target.value.split(":"); sortKnown(key, +dir); };
 
 /* ---------- compare ---------- */
@@ -1021,7 +1027,7 @@ function drawScanSettings() {
       number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
     check("extraCheck", "Check silent addresses once more (slower)"),
     text("ports", "Ports to check"), text("reservedWords", "Words that mark a row in your list as reserved or not deployed"),
-    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, Google, Nest and Roku). The app never signs in or changes a device."),
+    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, Google, Nest, Roku and Samsung TVs). The app never signs in or changes a device."),
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, read(i.dataset.s)])));
       drawScanSettings(); say("Saved the scan settings.");

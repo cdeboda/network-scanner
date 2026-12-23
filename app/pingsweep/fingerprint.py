@@ -411,6 +411,20 @@ def roku(ip, timeout, port=8060):
             "model": "%s (%s)" % (name, number) if name and number and number not in name else name or number}
 
 
+def samsung(ip, timeout, port=8001):
+    """Read the name and model a Samsung TV gives without a login. Everything else it says is dropped."""
+    conn = http.client.HTTPConnection(ip, port, timeout=timeout)
+    try:
+        conn.request("GET", "/api/v2/", headers={"Connection": "close"})
+        reply = conn.getresponse()
+        info = json.loads(reply.read(65536))["device"] if reply.status == 200 else {}
+        return {"name": re.sub(r"^\[TV\]\s*", "", clean(info.get("name"), 80)), "model": clean(info.get("modelName"), 60)}
+    except (OSError, http.client.HTTPException, ValueError, KeyError, AttributeError, TypeError, RecursionError):
+        return {"name": "", "model": ""}
+    finally:
+        conn.close()
+
+
 def _tplink_answer(data, older):
     try:
         if older:
@@ -535,11 +549,14 @@ def _read_announcement(data, reverse, names, result):
             instance = (_dns_labels(data, pos)[0] or [""])[0]
             # AirPlay audio names look like A1B2C3D4E5F6@Kitchen.
             names.setdefault(owner, clean(instance.split("@", 1)[-1]))
-        elif kind == 16 and "._googlecast._tcp" in owner:
-            end, item = pos + size, pos
-            while item < end:  # the friendly name is the fn= entry, and the model is md=
+        elif kind == 16 and re.search(r"\._(googlecast|ipp|printer)\._tcp", owner):
+            cast, end, item = "._googlecast._tcp" in owner, pos + size, pos
+            while item < end:  # Cast: the friendly name is fn= and the model is md=. Printers: the model is ty=.
                 text = data[item + 1:item + 1 + data[item]]
-                if text.startswith(b"fn="):
+                if not cast:
+                    if text.startswith(b"ty=") and not result["model"]:
+                        result["model"] = clean(text[3:].decode("utf-8", "replace"), 60)
+                elif text.startswith(b"fn="):
                     names["_googlecast._tcp.local"] = clean(text[3:].decode("utf-8", "replace"))
                 elif text.startswith(b"md="):
                     result["model"] = clean(text[3:].decode("utf-8", "replace"), 60)

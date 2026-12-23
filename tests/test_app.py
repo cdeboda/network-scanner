@@ -3,7 +3,7 @@ import zlib, csv, http.server, io, json, os, re, socket, struct, sys, tempfile, 
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from unittest import mock
-from pingsweep import compare, devices, export, fingerprint, netutil as n, scanner, vendors, workbook
+from pingsweep import compare, devices, export, fingerprint, netutil as n, rules, scanner, vendors, workbook
 from pingsweep.rules import Classifier
 from pingsweep.server import App, Handler, Server
 from pingsweep.store import Store, StoreError
@@ -163,6 +163,22 @@ class Announce(unittest.TestCase):
                               (b"<model-number>4200X</model-number><user-device-name/>", {"name": "", "model": "4200X"}), (b"\xff<a>", {"name": "", "model": ""})):
             self.assertEqual(fingerprint.roku("127.0.0.1", 1, web.server_port), want)
         self.assertEqual(fingerprint.roku("127.0.0.1", .5, 9), {"name": "", "model": ""})
+    def test_samsung_and_printers(self):
+        body = [b""]
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_GET(self): self.send_response(200 if self.path == "/api/v2/" else 404); self.end_headers(); self.wfile.write(body[0])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
+        for body[0], want in ((b'{"device": {"modelName": "UE43LS003", "name": "[TV] Den", "wifiMac": "aa"}, "id": "x"}', {"name": "Den", "model": "UE43LS003"}), (b"[1]", {"name": "", "model": ""}), (b'{"device": 5}', {"name": "", "model": ""}), (b"<html>", {"name": "", "model": ""})):
+            self.assertEqual(fingerprint.samsung("127.0.0.1", 1, web.server_port), want)
+        m = lambda name, ports=(9100,), services="": rules.model_from(dict(announced=name, ports=ports, services=services))
+        self.assertEqual(m("HP Color LaserJet Pro MFP 3301 [A91721]"), "HP Color LaserJet Pro MFP 3301"); self.assertEqual(m("Brother HL-L2350DW series", (), "_ipp._tcp."), "Brother HL-L2350DW series")
+        self.assertEqual([m("Front office printer 2"), m("HP Laptop 15", (445,)), m("")], ["", "", ""])
+        enc = lambda name: b"".join(bytes([len(p)]) + p.encode() for p in name) + b"\0"; rr = lambda owner, kind, b: enc(owner) + struct.pack(">HHIH", kind, 1, 9, len(b)) + b; ipp = ["_ipp", "_tcp", "local"]
+        got = fingerprint.announced("127.0.0.1", .4, self.serve(lambda q: struct.pack(">HHHHHH", 0x5053, 0x8400, 0, 2, 0, 0) + rr(ipp, 12, enc(["Office"] + ipp)) + rr(["Office"] + ipp, 16, b"\x09txtvers=1\x0ety=EPSON ET-27")))
+        self.assertEqual((got["name"], got["model"]), ("Office", "EPSON ET-27"))
+        t = lambda **k: CLS.device_type(host("1.1.1.1", vendor="Ubiquiti Inc", ports=[80, 443], **k))[0]
+        self.assertEqual([t(title="UniFi Protect"), t(cert="OU=devint, CN=camera.ubnt.dev"), t(title="UniFi OS"), t(cert="CN=unifi.local"), t()], ["UniFi Protect camera"] * 2 + ["UniFi console"] * 2 + ["Network equipment"])
     def test_upnp(self):
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(*a): pass
@@ -322,7 +338,7 @@ class Web(unittest.TestCase):
             self.assertEqual((r["range"], r["skipped"], [g["ip"] for g in r["previous"]["gone"]]), ("127.0.0.1-127.0.0.5", 3, ["127.0.0.3"])); self.assertIn("3 addresses", " ".join(r["notes"]))
             r["hosts"].append(host("127.0.0.4")); st.save_scan(r); asked.clear()
             self.assertEqual(self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.4"})[0], 400); self.assertEqual(self.call("/api/scan/start", {"range": "127.0.0.4", "profileKey": key})[0], 400)
-            path = st._profile_path(key); open(path, "w").write("{broken"); self.assertEqual(self.call("/api/scan/start", {"range": "127.0.0.1", "profileKey": key})[0], 400); self.assertEqual(asked, [])
+            path = st._file(st._profile_files()[key]); open(path, "w").write("{broken"); self.assertEqual(self.call("/api/scan/start", {"range": "127.0.0.1", "profileKey": key})[0], 400); self.assertEqual(asked, [])
         os.remove(path)
     def test_program_names(self):
         """Spotify answers for the computer it runs on. Its name is dropped, also from scans saved earlier."""
@@ -330,6 +346,26 @@ class Web(unittest.TestCase):
         r = rec([pc, tv], rng="10.6.0.0/24", id="20261203-000000-001", profileKey="general"); self.app.store.save_scan(r); self.app.devices.add(r)
         for rows in (json.loads(self.call("/api/scan/" + r["id"])[1])["hosts"], [d for d in json.loads(self.call("/api/devices?profile=general")[1]) if d["ip"].startswith("10.6.0.")]):
             self.assertEqual([[h.get(k, "") for k in ("hostname", "announced", "maker", "model")] for h in sorted(rows, key=lambda h: h["ip"])], [["DEN-PC", "", "", ""], ["", "Living Room TV", "Sony", "X90"]])
+    def test_profile_file(self):
+        """The file follows the profile's name. The key, which scans and rules use, does not change."""
+        st, folder = self.app.store, os.path.join(self.data, "profiles")
+        files = lambda: sorted(f[:-5] for f in os.listdir(folder)); start = files()
+        save = lambda name, key="", **k: json.loads(self.call("/api/profile/save", {"key": key, "profile": {"name": name, **k}})[1])["key"]
+        home = save("Home Net", skip="10.40.8.8"); self.assertEqual((home, files()), ("home-net", sorted(start + ["home-net"])))
+        self.assertEqual(save("Beach House", home, skip="10.40.8.8"), home); self.assertEqual(files(), sorted(start + ["beach-house"]))
+        self.assertEqual(st.profiles()[home]["name"], "Beach House"); self.assertEqual(self.app.skip_list(home), "10.40.8.8")
+        st.save_settings({"activeProfile": home}); self.assertEqual(st.settings()["activeProfile"], home)
+        other = save("Home Net"); self.assertEqual((other, files()), ("home-net-2", sorted(start + ["beach-house", "home-net"])))
+        save("BEACH house!", other); self.assertEqual(files(), sorted(start + ["beach-house", "beach-house-2"])); save("Beach House", other); self.assertEqual(files(), sorted(start + ["beach-house", "beach-house-2"]))
+        path = lambda n: os.path.join(folder, n + ".json"); body = open(path("beach-house"), encoding="utf-8").read()
+        open(path("beach-house - Copy"), "w", encoding="utf-8").write(body); self.assertEqual(st._profile_files()[home], "beach-house"); self.assertIn("beach-house - Copy", st.profiles()); os.remove(path("beach-house - Copy"))
+        open(path("beach-house"), "w", encoding="utf-8").write(body[:-9]); self.assertTrue(st.profiles()[home]["problem"]); self.assertRaises(StoreError, self.app.skip_list, home)
+        open(path("beach-house"), "w", encoding="utf-8").write("{"); self.assertRaises(StoreError, self.app.skip_list, home); open(path("beach-house"), "w", encoding="utf-8").write(body)
+        with mock.patch("os.replace", side_effect=[None, PermissionError]) as m: os.rename(path("beach-house"), path("x")); os.rename(path("x"), path("beach-house")); self.assertEqual(save("Locked", home), home); self.assertEqual(m.call_count, 2)
+        self.assertIn("beach-house", files()); [os.remove(os.path.join(folder, f)) for f in os.listdir(folder) if f.endswith(".tmp")]
+        for k in (home, other): self.assertEqual(self.call("/api/profile/delete", {"key": k})[0], 200)
+        self.assertEqual(files(), start); self.assertIn(st.settings()["activeProfile"], st.profiles())
+        save("AV network", "example-campus"); self.assertIn("av-network", files()); self.assertIn("example-campus", st.profiles()); save("Example Campus AV", "example-campus"); self.assertIn("example-campus-av", files())
     def test_backup(self):
         code, raw = self.call("/api/backup.zip"); self.assertEqual(code, 200); z = zipfile.ZipFile(io.BytesIO(raw)); names = z.namelist()
         self.assertTrue({"data/settings.json", "data/devices.json", "data/profiles/general.json"} <= set(names)); self.assertTrue(all(x.startswith("data/") and ".." not in x for x in names))
@@ -349,6 +385,7 @@ class Web(unittest.TestCase):
         got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
         self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})
         got = json.loads(self.call("/api/settings", {"columnOrder": {"hosts": ["mac", "ip", "mac", 5], "y": 3}})[1]); self.assertEqual(got["columnOrder"], {"hosts": ["mac", "ip", "5"]})
+        self.assertIs(json.loads(self.call("/api/settings", {"hideRandom": 1})[1])["hideRandom"], True); self.call("/api/settings", {"hideRandom": False})
         self.assertEqual(json.loads(self.call("/api/settings", {"columnOrder": None})[1])["columnOrder"], {})
     def test_store(self):
         self.assertEqual(self.call("/api/settings", {"workers": 0})[0], 400); self.assertEqual(self.call("/api/settings", {"ports": "80, x"})[0], 400)

@@ -60,6 +60,10 @@ ALL YOUR DEVICES
 and last seen, and your names and notes. Click a column heading to sort by it.
 Sort by "Last seen, oldest first" to find devices that have gone quiet.
 
+Phones and tablets often use a made-up MAC address and change it, so one can be
+listed several times. "Hide randomized MACs" leaves them out, except any with a
+name or notes. They are still scanned and saved.
+
 Names and notes follow a device by its MAC address, even when its IP changes.
 When the MAC cannot be read (another network), they stay with the IP address.
 Some phones and laptops change their MAC, and then appear as a new device.
@@ -130,6 +134,8 @@ python               Python from the Python Software Foundation
 data                 Your profiles, settings, corrections and scans. Updates
                      never touch this folder. Copy it to another computer to
                      take your setup with you.
+                     Each profile is a file in data\profiles, named after the
+                     profile. To rename one, change its name in Settings.
 
 
 UPDATING

@@ -63,7 +63,9 @@ class App:
     # --- scanning ---------------------------------------------------------------
     def skip_list(self, profile_key):
         """Addresses this profile must never contact. A profile that can't be read stops the scan."""
-        profile = self.store.profiles().get(profile_key, {})
+        profiles = self.store.profiles()
+        # A damaged file may be the very profile that is missing here.
+        profile = profiles.get(profile_key) or next((p for p in profiles.values() if profile_key and p.get("problem")), {})
         if profile.get("problem"):
             raise StoreError("This profile's file has a problem, so its list of addresses to skip can't be read. "
                              "Fix it in Settings first. " + profile["problem"])

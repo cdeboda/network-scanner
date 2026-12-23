@@ -104,7 +104,7 @@ class Store:
                         raise StoreError("Enter whole numbers in the scan settings.")
                     if not low <= value <= high:
                         raise StoreError("%s must be between %d and %d." % (LABELS[key], low, high))
-                elif key in ("askDevices", "extraCheck"):
+                elif key in ("askDevices", "extraCheck", "hideRandom"):
                     value = bool(value)
                 elif key == "ports":
                     value = ", ".join(str(p) for p in self.parse_ports(value))
@@ -151,16 +151,46 @@ class Store:
         return out.getvalue()
 
     # --- profiles --------------------------------------------------------------
-    def profiles(self):
+    # A profile's file is named after the profile. Its key never changes, because scans, devices and
+    # built-in rules refer to it, so the key is kept inside the file. A file without one uses its file name.
+    def _profile_files(self):
+        """{key: file name without .json}"""
+        stems, keys = sorted(n[:-5] for n in os.listdir(self.profiles_dir) if n.endswith(".json")), {}
+        for stem in stems:
+            try:
+                with open(self._file(stem), encoding="utf-8-sig", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                text = ""
+            try:
+                content = json.loads(text)
+                key, name = content.get("key"), str(content.get("name") or "")
+            except (ValueError, AttributeError):  # damaged, but the key can often still be read
+                match = re.search(r'"key"\s*:\s*"([^"]*)"', text)
+                key, name = match and match.group(1), ""
+            keys[stem] = (key if self._usable(key) else "", self._slug(name) == stem.lower())
         found = {}
-        for name in sorted(os.listdir(self.profiles_dir)):
-            if name.endswith(".json"):
-                try:
-                    profile = read_json(os.path.join(self.profiles_dir, name))
-                    found[name[:-5]] = self.clean_profile(profile)
-                except (StoreError, AttributeError, TypeError) as error:
-                    found[name[:-5]] = {"name": name[:-5], "buildings": [], "rules": [], "problem": str(error)}
+        # In a copy made by hand the key is there twice. The file that is named after its profile keeps it.
+        for stem in sorted(stems, key=lambda s: not keys[s][1]):
+            if keys[stem][0]:
+                found.setdefault(keys[stem][0], stem)
+        for stem in stems:
+            if stem not in found.values():
+                key, number = stem, 2
+                while key in found:
+                    key, number = "%s-%d" % (stem, number), number + 1
+                found[key] = stem
         return found
+
+    def profiles(self):
+        with self.lock:
+            found = {}
+            for key, stem in sorted(self._profile_files().items(), key=lambda item: item[1]):
+                try:
+                    found[key] = self.clean_profile(read_json(self._file(stem)))
+                except (StoreError, AttributeError, TypeError) as error:
+                    found[key] = {"name": stem, "buildings": [], "rules": [], "problem": str(error)}
+            return found
 
     @staticmethod
     def clean_profile(profile):
@@ -194,34 +224,48 @@ class Store:
             raise StoreError(str(error))
         return {"name": name, "buildings": buildings, "rules": rules, "skip": skip}
 
-    def _profile_path(self, key):
-        if not re.fullmatch(r"[\w\-. ]{1,80}", key or "") or key.startswith("."):
-            raise StoreError("That profile name cannot be used.")
-        return os.path.join(self.profiles_dir, key + ".json")
+    @staticmethod
+    def _usable(key):
+        return isinstance(key, str) and re.fullmatch(r"[\w\-. ]{1,80}", key) and not key.startswith(".")
+
+    @staticmethod
+    def _slug(name):
+        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60] or "profile"
+        # Avoid names Windows reserves, such as con or nul.
+        return "profile-" + base if re.fullmatch(r"con|prn|aux|nul|(com|lpt)\d", base) else base
+
+    def _file(self, stem):
+        return os.path.join(self.profiles_dir, stem + ".json")
 
     def save_profile(self, key, profile):
         with self.lock:
-            clean = self.clean_profile(profile)
-            if not key:
-                base = re.sub(r"[^a-z0-9]+", "-", clean["name"].lower()).strip("-")[:60] or "profile"
-                # Avoid names Windows reserves, such as con or nul.
-                key = base = "profile-" + base if re.fullmatch(r"con|prn|aux|nul|(com|lpt)\d", base) else base
-                number = 2
-                while os.path.exists(self._profile_path(key)):
-                    key, number = "%s-%d" % (base, number), number + 1
-            write_json(self._profile_path(key), clean)
+            clean, files = self.clean_profile(profile), self._profile_files()
+            if key and not self._usable(key):
+                raise StoreError("That profile name cannot be used.")
+            base = self._slug(clean["name"])
+            tries = [base] + ["%s-%d" % (base, n) for n in range(2, len(files) + 3)]
+            key = key or next(k for k in tries if k not in files)
+            old, taken = files.get(key), {s.lower() for k, s in files.items() if k != key}
+            stem = next(s for s in tries if s not in taken)
+            # Saved under the old file name first, so nothing is lost if the renaming is interrupted.
+            write_json(self._file(old or stem), {"key": key, **clean})
+            if old and old.lower() != stem:
+                try:
+                    os.replace(self._file(old), self._file(stem))
+                except OSError:
+                    pass  # open in another program: it is saved, and the next save tries again
             return key
 
     def delete_profile(self, key):
         with self.lock:
-            profiles = self.profiles()
-            if key not in profiles:
+            files = self._profile_files()
+            if key not in files:
                 raise StoreError("That profile no longer exists.")
-            if len(profiles) == 1:
+            if len(files) == 1:
                 raise StoreError("Keep at least one profile.")
-            os.remove(self._profile_path(key))
+            os.remove(self._file(files[key]))
             if self.settings()["activeProfile"] == key:
-                self.save_settings({"activeProfile": next(k for k in profiles if k != key)})
+                self.save_settings({"activeProfile": next(k for k in files if k != key)})
 
     # --- manufacturer corrections -------------------------------------------------
     def corrections(self):

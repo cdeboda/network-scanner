@@ -131,5 +131,10 @@ def model_from(host):
     """Pick a model name when the device states one plainly."""
     if host.get("pjModel") or host.get("upnpModel"):
         return host.get("pjModel") or host["upnpModel"]
+    # Printers announce their model, often with the end of the MAC address: "HP LaserJet M404 [A1B2C3]".
+    if re.search(r"_ipp\b|_printer\b|_pdl", host.get("services") or "") or {9100, 515} & set(host.get("ports") or ()):
+        found = re.match(r"((?:HP|Brother|Canon|EPSON|Lexmark|Xerox|RICOH|KONICA|Kyocera|Samsung)\b.*?\d.*?)\s*(?:[\[(][0-9A-F]{6}[\])])?$", host.get("announced") or "", re.I)
+        if found:
+            return found.group(1)
     found = re.search(r"Extron Electronics,\s*([^,]{2,60}),", host.get("banner") or "", re.I)
     return found.group(1).strip() if found else ""

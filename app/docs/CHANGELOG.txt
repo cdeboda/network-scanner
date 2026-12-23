@@ -1,6 +1,16 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.6.2  (2026-12-23)
+-------------------------
+- UniFi Protect cameras and UniFi consoles have their own device types, also in
+  scans you already saved.
+- Shows the model of Samsung TVs, and of printers that announce it.
+- "Hide randomized MACs" on the Devices page leaves out phones and tablets that use
+  a made-up MAC address. Ones with a name or notes stay, and scans still save them.
+- Renaming a profile also renames its file in data\profiles. Its scans, devices,
+  names and rules stay with it.
+
 1.6.1  (2026-12-23)
 -------------------------
 - A device that announces no name offers its hostname instead, as "Use hostname"

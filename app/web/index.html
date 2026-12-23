@@ -74,6 +74,7 @@
     <div class="toolbar">
       <input id="devices-search" type="search" placeholder="Search names, notes and details" aria-label="Search all devices">
       <select id="devices-maker" aria-label="Manufacturer"></select>
+      <label class="check" title="Phones and tablets often use a made-up MAC address and change it, so one can be listed several times. Devices with a name or notes stay visible."><input type="checkbox" id="devices-hide"> Hide randomized MACs</label>
       <select id="devices-order" aria-label="Order">
         <option value="lastSeen:-1">Last seen, newest first</option><option value="lastSeen:1">Last seen, oldest first</option>
         <option value="firstSeen:-1">First seen, newest first</option><option value="ip:1">IP address</option><option value="myName:1">My name</option>

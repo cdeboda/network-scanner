@@ -13,6 +13,7 @@
   "shownColumns": [],
   "columnWidths": {},
   "columnOrder": {},
+  "hideRandom": false,
   "theme": "system",
   "typeNames": {},
   "reservedWords": "reserved, future, not yet, not set, not assigned, local only, planned, spare",

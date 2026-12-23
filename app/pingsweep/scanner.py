@@ -330,11 +330,12 @@ class Scan:
                                                                   ("gives its details", google["name"] or google["model"])) if yes) or "no answer"))
             google = google or {"name": "", "model": ""}
             # Many Rokus have another company's network chip, so their own words count too.
-            stick = {"name": "", "model": ""}
-            if polite and not self.stop.is_set() and re.search(
-                    r"\bRoku\b", " ".join((vendor, heard["name"], described["name"], described["maker"])), re.I):
-                stick = fp.roku(ip, 2)
-                how.append("Roku: " + ("gives its details" if stick["model"] else "no answer"))
+            screen, brand = {"name": "", "model": ""}, re.search(
+                r"\b(Roku|Samsung)\b", " ".join((vendor, heard["name"], described["name"], described["maker"])), re.I)
+            if polite and brand and not self.stop.is_set():
+                brand = brand.group(1).title()
+                screen = (fp.roku if brand == "Roku" else fp.samsung)(ip, 2)
+                how.append(brand + ": " + ("gives its details" if screen["model"] else "no answer"))
             host["asked"] = ". ".join(how)
             if not self.stop.is_set():
                 # Something was listening but said nothing: ask once more, on its own.
@@ -347,9 +348,9 @@ class Scan:
             host["banner"] = " | ".join(t for t in texts.values() if t)
             host["pjlink"], host["pjModel"] = info.get("pjlink", ""), info.get("model", "")
             host["services"] = heard["services"]
-            host["announced"] = heard["name"] or google["name"] or smart["name"] or stick["name"] or described["name"]
-            host["maker"] = info.get("maker", "") or described["maker"] or ("Roku" if stick["model"] else "")
-            host["upnpModel"] = smart["model"] or stick["model"] or heard["model"] or google["model"] or described["model"]
+            host["announced"] = heard["name"] or google["name"] or smart["name"] or screen["name"] or described["name"]
+            host["maker"] = info.get("maker", "") or described["maker"] or (brand if screen["model"] else "")
+            host["upnpModel"] = smart["model"] or screen["model"] or heard["model"] or google["model"] or described["model"]
             host["smartHome"] = bool(smart["model"])
             try:
                 dns = name.result(timeout=6)
