@@ -21,7 +21,8 @@ def _rule(key, kind, why, test):
     return {"id": key, "type": kind, "why": why, "test": test}
 
 
-# Clues that are only used when no rule recognized a name.
+# Clues that are only used when no rule recognized a name. VAGUE ones come after the
+# rules marked "last", which know no more than who made a part inside the device.
 FALLBACK = (
     _rule("answers-pjlink", "Projector or display", "Answers PJLink", lambda h, p: h.get("pjlink")),
     _rule("printer-port", "Printer", "Printer port open", lambda h, p: p & {9100, 515}),
@@ -30,6 +31,8 @@ FALLBACK = (
           lambda h, p: p & {3389, 445} or h.get("netbios")),
     _rule("randomized-mac", "Phone, laptop or tablet (randomized MAC)", "Randomized MAC",
           lambda h, p: str(h.get("vendor", "")).startswith("Private or randomized")),
+)
+VAGUE = (
     _rule("web-port", "Device with a web page", "Web port open", lambda h, p: p & {80, 443, 8080, 8443}),
     _rule("command-line-port", "Device with a command line", "SSH or Telnet port open", lambda h, p: p & {22, 23}),
 )
@@ -38,11 +41,13 @@ FALLBACK = (
 class Classifier:
     def __init__(self, builtin):
         self.builtin = builtin["rules"]
-        self.rules = [(re.compile(r["match"], re.I), r["type"], r["id"], r.get("fields"))
-                      for r in builtin["rules"]]
+        self.matches = {r["id"]: (re.compile(r["match"], re.I), re.compile(r.get("vendor", ""), re.I))
+                        for r in self.builtin}
+        self.order = [r for r in self.builtin if not r.get("last")] + list(FALLBACK) \
+            + [r for r in self.builtin if r.get("last")] + list(VAGUE)
         self.brands = [(re.compile(b["match"], re.I), b["name"]) for b in builtin["brands"]]
 
-    def device_type(self, host, user_rules=(), names={}):
+    def device_type(self, host, user_rules=(), names={}, profile=""):
         """Return (type, why). names holds the user's own type names for built-in rules, by rule id."""
         for rule in user_rules:
             fields = FIELDS if rule["field"] == "any" else (rule["field"],)
@@ -50,22 +55,39 @@ class Classifier:
                 return rule["type"], "Your device rule"
         if host.get("typeOverride"):
             return host["typeOverride"], "Your manufacturer correction"
-        for pattern, kind, key, fields in self.rules:
-            for field in fields or FIELDS:
-                if pattern.search(str(host.get(field) or "")):
-                    return names.get(key) or kind, "Matched the %s" % LABELS[field]
-        for rule in FALLBACK:
-            if rule["test"](host, set(host.get("ports") or ())):
-                return names.get(rule["id"]) or rule["type"], rule["why"]
+        ports = set(host.get("ports") or ())
+        for rule in self.order:
+            why = self._why(rule, host, ports, profile)
+            if why:
+                return names.get(rule["id"]) or rule["type"], why
         return "Unknown", ""
+
+    def _why(self, rule, host, ports, profile):
+        """What made a built-in rule match, or ''."""
+        if "test" in rule:
+            return rule["why"] if rule["test"](host, ports) else ""
+        if profile not in rule.get("profiles", (profile,)):
+            return ""
+        pattern, vendor = self.matches[rule["id"]]
+        if vendor.pattern and not any(vendor.search(str(host.get(f) or "")) for f in ("vendor", "maker")):
+            return ""
+        for field in rule.get("fields") or FIELDS:
+            if pattern.search(str(host.get(field) or "")):
+                return "Matched the %s" % LABELS[field]
+        return ""
 
     def listing(self):
         """The built-in rules in the order they are checked, for showing to the user."""
-        rows = [{"id": r["id"], "type": r["type"], "words": r["words"],
-                 "where": "Anything" if not r.get("fields") else ", ".join(LABELS[f] for f in r["fields"])}
-                for r in self.builtin]
-        return rows + [{"id": r["id"], "type": r["type"], "words": [r["why"]], "where": "Only when nothing above matches"}
-                       for r in FALLBACK]
+        rows = []
+        for rule in self.order:
+            where = ", ".join(LABELS[f] for f in rule.get("fields", ())) or "Anything"
+            if rule.get("vendor"):
+                where += ", when the maker is " + rule["vendor"]
+            if "test" in rule:
+                where = "Only when nothing above matches"
+            rows.append({"id": rule["id"], "type": rule["type"], "words": rule.get("words") or [rule["why"]],
+                         "where": where, "profiles": rule.get("profiles", [])})
+        return rows
 
     def brand(self, *texts):
         """Return a known AV brand named in the text, or ''."""

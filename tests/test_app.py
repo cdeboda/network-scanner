@@ -79,6 +79,20 @@ class BuiltIn(unittest.TestCase):
         self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 7)
         for r in raw:
             for w in r["words"]: self.assertRegex(w + " x", re.compile(r["match"], re.I) if not r["match"].endswith("$") or w[:5] == "Epson" else ".")
+    def test_maker_and_profile(self):
+        t = lambda profile="", **k: CLS.device_type(host("1.1.1.1", **k), (), {}, profile)[0]
+        self.assertEqual(t(vendor="Seiko Epson Corporation", hostname="CC-D1-PROJ"), "Epson projector"); self.assertEqual(t(hostname="CC-D1-PROJ"), "Unknown")
+        self.assertEqual(t(vendor="Extron Electronics", hostname="CC-D1-SW6"), "Extron AV switcher"); self.assertEqual(t(vendor="NETGEAR", hostname="CC-D1-SW6"), "Network equipment")
+        cr = dict(vendor="CRESTRON ELECTRONICS, INC."); self.assertEqual(t("example-campus", hostname="ROOM-TP1-2", **cr), "Crestron touchpanel"); self.assertEqual(t("general", hostname="ROOM-TP1-2", **cr), "Crestron AV equipment")
+        self.assertEqual(t("example-campus", hostname="ROOM-SW1-2", **cr), "Crestron AV equipment")
+        self.assertEqual([t(hostname=x, **cr) for x in ("DMTX-A1-6", "DMCSCL-A2-6", "G1-DGE100")], ["Crestron transmitter", "Crestron receiver", "Crestron graphics engine"])
+    def test_makers(self):
+        t = lambda v, **k: CLS.device_type(host("1.1.1.1", vendor=v, **k))[0]
+        for v, w in (("Motorola Mobility LLC, a Lenovo Company", "Phone"), ("SMART Technologies, Inc.", "Display"), ("FRONTIER SMART TECHNOLOGIES LTD", "Unknown"), ("Sony Interactive Entertainment Inc.", "PlayStation"),
+                     ("Sony Corporation", "Sony TV"), ("eero inc.", "Eero"), ("D-Link International", "Network"), ("ADLINK TECHNOLOGY, INC.", "Unknown"), ("YAMAHA MOTOR CO.,LTD", "Unknown"), ("Intel Corporation", "PC"), ("PLANTRONICS, INC.", "Conferencing")):
+            self.assertTrue(t(v).startswith(w), (v, t(v)))
+        self.assertIn("chip maker", t("AzureWave Technology Inc.", ports=[80])); self.assertEqual(t("AzureWave Technology Inc.", ports=[9100]), "Printer")
+        self.assertIn("Cast", t("AzureWave Technology Inc.", services="_googlecast._tcp"))
     def test_names(self):
         t = lambda names, user=(), **k: CLS.device_type(host("1.1.1.1", **k), user, names)[0]
         self.assertEqual(t({"crestron-av-equipment": "Crestron box"}, vendor="Crestron Electronics"), "Crestron box")

@@ -54,12 +54,12 @@ function ask(title, text, yes, no = "Cancel") {
 }
 const ipNumber = ip => ip.split(".").reduce((n, part) => n * 256 + Number(part), 0);
 const when = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
-// "Today", "Yesterday" or a count of days, with the exact time on hover.
+// "Today, 2:42 PM", "Yesterday" or a count of days, with the exact time on hover.
 function ago(iso) {
   if (!iso) return "";
   const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const days = Math.round((day(new Date()) - day(new Date(iso))) / 864e5);
-  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 60 ? `${days} days ago` : when(iso).split(",").slice(0, 2).join(",");
+  return days <= 0 ? "Today, " + new Date(iso).toLocaleTimeString([], { timeStyle: "short" }) : days === 1 ? "Yesterday" : days < 60 ? `${days} days ago` : when(iso).split(",").slice(0, 2).join(",");
 }
 const took = s => { const n = Math.max(1, Math.round((new Date(s.finished) - new Date(s.started)) / 1000)); return n < 90 ? `took ${n} second${n === 1 ? "" : "s"}` : `took ${Math.floor(n / 60)} min ${n % 60} s`; };
 const plural = (n, one, many = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -767,19 +767,20 @@ function drawProfile() {
 // The rules that come with the app. Only the name each one gives can be changed, so matching and order stay reliable.
 function drawRules() {
   const names = S.settings.typeNames || {};
+  const only = r => r.profiles.length ? `. Only in ${r.profiles.map(k => S.profiles[k]?.name || k).join(", ")}` : "";
   const rows = S.builtInRules.map((r, i) => {
     const input = el("input", { type: "text", maxlength: 100, "data-rule": r.id, value: names[r.id] || r.type, "aria-label": `Device type for ${r.words[0]}` });
     const back = el("button", { type: "button", class: "plain", onclick: () => { input.value = r.type; mark(); } }, "Use original");
     const original = el("div", { class: "muted" }, "Original: " + r.type);
     const mark = () => { back.hidden = original.hidden = !input.value.trim() || input.value.trim() === r.type; };
     input.addEventListener("input", mark); mark();
-    const row = el("tr", {}, el("td", { class: "num" }, i + 1), el("td", { class: "long" }, r.words.join(", ")), el("td", { class: "long" }, r.where), el("td", {}, input, original), el("td", {}, back));
+    const row = el("tr", {}, el("td", { class: "num" }, i + 1), el("td", { class: "long" }, r.words.join(", ")), el("td", { class: "long" }, r.where + only(r)), el("td", {}, input, original), el("td", {}, back));
     return { row, input, r };
   });
   const none = el("p", { class: "empty", hidden: true }, "No built-in rules match this search.");
   const search = el("input", { type: "search", placeholder: "Search the built-in rules", "aria-label": "Search the built-in rules", oninput: () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
-    rows.forEach(({ row, input, r }) => { const text = [...r.words, r.where, r.type, input.value].join(" ").toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
+    rows.forEach(({ row, input, r }) => { const text = [...r.words, r.where, only(r), r.type, input.value].join(" ").toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
     none.hidden = rows.some(x => !x.row.hidden);
   } });
   fill($("#set-rules"), el("h2", {}, "Built-in rules"),

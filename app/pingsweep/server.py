@@ -45,7 +45,7 @@ class App:
 
         def identify(host):
             host["vendor"], host["typeOverride"] = self.vendors.lookup(host["mac"], corrections)
-            host["type"], host["typeWhy"] = self.classifier.device_type(host, rules, names)
+            host["type"], host["typeWhy"] = self.classifier.device_type(host, rules, names, profile_key)
             return self.devices.label(host, profile_key)
         return identify
 

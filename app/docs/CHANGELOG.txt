@@ -1,6 +1,19 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.3.0  (2026-12-23)
+-------------------------
+- Better device types from hostnames: Crestron transmitters, receivers and
+  graphics engines, Epson projectors named PROJ, and Extron switchers named SW4
+  or SW6. In the Example Campus profile, ROOM-CS, ROOM-TP and ROOM-DG names too.
+- Recognizes many more makers: home routers, phones, TVs, audio, headsets,
+  watches, robot vacuums, garage doors, control systems, assistive listening,
+  and more computers.
+- Devices that only show who made their Wi-Fi chip now say so.
+- First seen and last seen include the time when the date is today.
+- Motorola phones are no longer called computers, and "SMART Technologies" no
+  longer matches companies with similar names.
+
 1.2.0  (2026-12-23)
 -------------------------
 - See every built-in device rule under Settings, Built-in rules, with a search
