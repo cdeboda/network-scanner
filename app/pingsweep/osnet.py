@@ -118,19 +118,30 @@ def ping(ip, timeout_ms):
     return True, int(ttl.group(1)), round(float(rtt.group(1))) if rtt else None
 
 
+_live = _sendarp is not None
+
+
+def live_arp():
+    """True when arp() really asks the network instead of reading a remembered table."""
+    return _live
+
+
 def arp(ip, answered=False):
     """Ask the local network who owns ip. Returns a MAC or ''. Local segment only.
 
     Windows' remembered table is only trusted for a device that just answered,
     because it can still list one that has since left.
     """
-    if _sendarp:
+    global _live
+    if _live:
         buf = (ctypes.c_ubyte * 8)()
         length = wt.ULONG(8)
         code = _sendarp(_dword(ip), 0, buf, ctypes.byref(length))
         if code == 0 and length.value == 6:
             return fmt_mac(bytes(buf[:6]).hex())
-        if not answered and code != 50:  # 50 = this system has no live lookup
+        if code == 50:  # this system has no live lookup
+            _live = False
+        elif not answered:
             return ""
     return arp_table(ip)
 

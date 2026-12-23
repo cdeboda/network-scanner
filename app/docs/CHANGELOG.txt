@@ -1,6 +1,26 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.1.0  (2026-12-23)
+-------------------------
+- Faster scans. On your own network the app asks for MAC addresses first,
+  reads details from many devices at once, and checks ports together.
+- Addresses that stay silent on your own network are checked again
+  automatically, so the faster scan does not miss slow devices.
+- New Devices page: every device seen, with first and last seen dates.
+- Give devices your own names and notes. They follow the MAC address and are
+  included in exports.
+- "Check again" rescans a single device.
+- The manufacturer list shows what would be added, renamed or removed, and
+  which of your devices would change, before you apply it. Updates can be undone.
+- Compare shows when a listed device that did not answer was last seen.
+- Results and History show how long each scan took.
+- Columns in the scan results and on the Devices page can be resized. The
+  widths are remembered and can be reset.
+- Choose Light, Dark or Use system setting under Settings, Appearance.
+- Settings opens as a popup from the cog at the top right, and warns before
+  closing with unsaved changes.
+
 1.0.1  (2026-12-21)
 -------------------
 - Renamed from Ping Sweep to Network Scanner, including the .bat file, the

@@ -5,11 +5,13 @@ import re
 import sys
 import threading
 import traceback
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import compare, export, osnet, workbook
 from .netutil import MAX_ADDRESSES, RangeError, all_private, count, int_ip, merge, parse_ranges
+from .devices import Devices
 from .rules import Classifier
 from .scanner import Scan
 from .store import Store, StoreError, read_json
@@ -27,7 +29,9 @@ class App:
         self.store = Store(defaults, data_dir)
         self.vendors = Vendors(os.path.join(defaults, "vendors.tsv"), os.path.join(data_dir, "vendors.tsv"))
         self.classifier = Classifier(read_json(os.path.join(defaults, "device_rules.json")))
+        self.devices = Devices(os.path.join(data_dir, "devices.json"), self.store.all_scans())
         self.live = None
+        self.refreshing = False
         self.book, self.book_stamp, self.book_error = None, None, ""
         self.vendor_status = ""
         self.lock = threading.Lock()
@@ -41,12 +45,15 @@ class App:
         def identify(host):
             host["vendor"], host["typeOverride"] = self.vendors.lookup(host["mac"], corrections)
             host["type"], host["typeWhy"] = self.classifier.device_type(host, rules)
-            return host
+            return self.devices.label(host, profile_key)
         return identify
 
     def record(self, scan_id):
-        """A saved scan, relabelled with today's manufacturer list and rules."""
-        record = self.live.record() if self.live and self.live.id == scan_id else self.store.scan(scan_id)
+        """A saved scan, relabelled with today's manufacturer list, rules, names and notes."""
+        live = self.live
+        if live and live.id == scan_id and live.state != "running":
+            live.filed.wait(10)  # it is being saved right now
+        record = live.record() if live and live.id == scan_id and not live.saved else self.store.scan(scan_id)
         identify = self.identifier(record.get("profileKey", ""))
         record["hosts"] = [identify(dict(h)) for h in record["hosts"]]
         return record
@@ -73,7 +80,7 @@ class App:
         if (info["total"] > 4096 or not info["private"]) and not body.get("confirmed"):
             return {"confirm": info}
         with self.lock:
-            if self.live and self.live.state == "running":
+            if self.busy():
                 raise StoreError("A scan is already running.")
             key = body.get("profileKey", "")
             profile = self.store.profiles().get(key, {})
@@ -82,16 +89,61 @@ class App:
             scan.meta["profileKey"] = key
             self.live = scan
             scan.thread.start()
-            threading.Thread(target=self._finish, args=(scan,), daemon=True).start()
+            threading.Thread(target=self.finish, args=(scan,), daemon=True).start()
         return {"id": scan.id}
 
-    def _finish(self, scan):
+    def busy(self):
+        return self.refreshing or bool(self.live and self.live.state == "running")
+
+    def newest_for(self, record):
+        """True when no later scan covers the same addresses in the same profile."""
+        same = [s for s in self.store.scans() if s["range"] == record["range"] and s["profile"] == record["profile"]]
+        return bool(same) and same[0]["id"] == record["id"]
+
+    def refresh(self, scan_id, ip):
+        """Check one device again and update it in the newest scan it belongs to."""
+        with self.lock:
+            if self.busy():
+                raise StoreError("Wait for the current scan to finish first.")
+            record = self.store.scan(scan_id)
+            place = next((i for i, h in enumerate(record["hosts"]) if h["ip"] == ip), None)
+            if place is None:
+                raise StoreError("That device is not in this scan.")
+            if not self.newest_for(record):
+                raise StoreError("This is an older scan. Open the newest one to check a device again.")
+            self.refreshing = True
+        try:
+            old = record["hosts"][place]
+            scan = Scan({"range": ip}, self.store.scan_settings(), self.identifier(record.get("profileKey", "")))
+            scan.thread.start()
+            scan.thread.join()
+            if scan.state == "error":
+                raise StoreError(scan.error)
+            now = datetime.now().isoformat(timespec="seconds")
+            host = scan.hosts.get(ip)
+            if host:
+                host.update(range=old["range"], checked=now)
+                record["hosts"][place] = host
+                self.devices.add(dict(record, started=now, hosts=[host]))
+            else:
+                old["silent"] = now
+            self.store.save_scan(record)
+            return {"answered": bool(host)}
+        finally:
+            self.refreshing = False
+
+    def finish(self, scan):
         scan.thread.join()
         try:
             if scan.hosts or scan.state == "done":
-                self.store.save_scan(scan.record())
+                record = scan.record()
+                self.store.save_scan(record)
+                scan.saved = True
+                self.devices.add(record)
         except OSError as error:
             scan.notes.append("This scan could not be saved in the data folder: %s" % error)
+        finally:
+            scan.filed.set()
 
     # --- master list ----------------------------------------------------------------
     def current_book(self):
@@ -140,13 +192,20 @@ class App:
         for item in result["items"]:
             if item["host"] and item["status"] in ("new", "open"):
                 item["copy"] = export.new_row(item, compare.found_values(item["host"], self.classifier))
+            elif not item["host"]:
+                item["lastSeen"] = self.devices.last_seen(item["row"]["mac"], item["ip"], record.get("profileKey", ""))
         return result
 
-    def update_vendors(self):
+    def known_devices(self, profile_key):
+        identify = self.identifier(profile_key)
+        return [identify(d) for d in self.devices.known(profile_key)]
+
+    def preview_vendors(self):
         def progress(text):
             self.vendor_status = text
         try:
-            return self.vendors.update(progress)
+            named = {d["mac"]: e for e in self.store.profiles() for d in self.devices.known(e) if d["mac"]}
+            return self.vendors.preview(sorted(named), self.store.corrections(), progress)
         finally:
             self.vendor_status = ""
 
@@ -223,6 +282,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise StoreError("No scan is running.")
             since = query.get("since", "0")
             return self._send(app.live.snapshot(int(since) if since.isdigit() else 0))
+        if path == "/api/devices":
+            return self._send(app.known_devices(query.get("profile", "")))
+        if path == "/api/vendors/changes.csv":
+            return self._send(app.vendors.changes_csv(query.get("token")), "text/csv; charset=utf-8",
+                              name="Vendor_list_changes.csv")
         if path == "/api/check":
             return self._send(app.check(query.get("range")))
         if path == "/api/vendor-status":
@@ -230,6 +294,7 @@ class Handler(BaseHTTPRequestHandler):
         found = re.fullmatch(r"/api/scan/([\w\-]+)", path)
         if found:
             record = app.record(found.group(1))
+            record["newest"] = record["state"] != "running" and app.newest_for(record)
             record["previous"] = compare.with_previous(record, app.store.previous(record))
             return self._send(record)
         found = re.fullmatch(r"/api/compare/([\w\-]+)", path)
@@ -246,7 +311,12 @@ class Handler(BaseHTTPRequestHandler):
         if not kind or not re.fullmatch(r"[\w\-]+\.\w+", name) or not os.path.isfile(file):
             return self._send({"error": "Not found."}, status=404)
         with open(file, "rb") as handle:
-            self._send(handle.read(), kind)
+            body = handle.read()
+        if name == "index.html":  # the page needs the theme before it draws anything
+            theme = app.store.settings().get("theme")
+            theme = theme if theme in ("light", "dark") else "system"
+            body = body.replace(b'<html lang="en"', b'<html lang="en" data-choice="%s"' % theme.encode(), 1)
+        self._send(body, kind)
 
     def _export(self, scan_id, what):
         record = self.app.record(scan_id)
@@ -297,8 +367,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"profiles": app.store.profiles(), "settings": app.store.settings()})
         if path == "/api/corrections":
             return self._send(app.store.save_corrections(body.get("items") or []))
-        if path == "/api/vendors/update":
-            return self._send(app.update_vendors())
+        if path == "/api/vendors/preview":
+            return self._send(app.preview_vendors())
+        if path == "/api/vendors/apply":
+            return self._send(app.vendors.apply(body.get("token")))
+        if path == "/api/vendors/cancel":
+            app.vendors.cancel()
+            return self._send({"ok": True})
+        if path == "/api/vendors/undo":
+            return self._send(app.vendors.undo())
+        if path == "/api/device":
+            app.devices.edit(body.get("id"), body.get("name"), body.get("note"))
+            return self._send({"ok": True})
+        if path == "/api/device/forget":
+            app.devices.forget(body.get("id"))
+            return self._send({"ok": True})
+        if path == "/api/scan/refresh":
+            return self._send(app.refresh(body.get("id"), body.get("ip")))
         if path == "/api/quit":
             self.close_connection = True
             self._send({"ok": True})

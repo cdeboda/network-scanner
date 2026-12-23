@@ -8,6 +8,8 @@ import threading
 from .netutil import RangeError, norm_mac, parse_ranges
 from .rules import check_rule
 
+LABELS = {"workers": "Addresses checked at once", "pingTimeout": "Ping wait", "pingAttempts": "Ping attempts",
+          "tcpTimeout": "Port wait", "fallbackTimeout": "Quick port wait", "webTimeout": "Web page wait"}
 NUMBERS = {"workers": (1, 256), "pingTimeout": (100, 10000), "pingAttempts": (1, 5),
            "tcpTimeout": (100, 10000), "fallbackTimeout": (50, 5000), "webTimeout": (500, 20000)}
 
@@ -87,14 +89,26 @@ class Store:
                     except (TypeError, ValueError):
                         raise StoreError("Enter whole numbers in the scan settings.")
                     if not low <= value <= high:
-                        raise StoreError("%s must be between %d and %d." % (key, low, high))
+                        raise StoreError("%s must be between %d and %d." % (LABELS[key], low, high))
                 elif key == "ports":
                     value = ", ".join(str(p) for p in self.parse_ports(value))
                 elif key == "activeProfile" and value not in self.profiles():
                     raise StoreError("That profile no longer exists.")
+                elif key == "theme" and value not in ("system", "light", "dark"):
+                    raise StoreError("Choose Light, Dark or Use system setting.")
+                elif key == "columnWidths":
+                    value = self.clean_widths(value)
                 settings[key] = value
             write_json(os.path.join(self.data, "settings.json"), settings)
             return settings
+
+    @staticmethod
+    def clean_widths(value):
+        """{table: {column: pixels}}, keeping only sensible numbers."""
+        return {str(table)[:20]: {str(k)[:20]: max(40, min(1500, int(w))) for k, w in list(columns.items())[:40]
+                                  if isinstance(w, (int, float))}
+                for table, columns in list(value.items())[:10] if isinstance(columns, dict)} \
+            if isinstance(value, dict) else {}
 
     # --- profiles --------------------------------------------------------------
     def profiles(self):
@@ -213,6 +227,17 @@ class Store:
                     continue
         return found
 
+    def all_scans(self):
+        """Every readable saved scan, oldest first."""
+        for name in sorted(os.listdir(self.scans_dir)):
+            if name.endswith(".json"):
+                try:
+                    record = read_json(os.path.join(self.scans_dir, name))
+                    if record["hosts"] is not None and record["started"]:
+                        yield record
+                except (StoreError, KeyError, TypeError):
+                    continue
+
     def delete_scan(self, scan_id):
         try:
             os.remove(self._scan_path(scan_id))
@@ -222,6 +247,7 @@ class Store:
     def previous(self, record):
         """The newest earlier finished scan that covered the same addresses."""
         for item in self.scans():
-            if item["id"] < record["id"] and item["state"] == "done" and item["range"] == record["range"]:
+            if item["id"] < record["id"] and item["state"] == "done" and item["range"] == record["range"] \
+                    and item["profile"] == record["profile"]:
                 return self.scan(item["id"])
         return None

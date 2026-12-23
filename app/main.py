@@ -89,7 +89,7 @@ def main():
     if app.live and app.live.state == "running":
         app.live.stop.set()
         app.live.thread.join(15)
-        app.store.save_scan(app.live.record())
+        app.finish(app.live)
     server.shutdown()
     return 0
 

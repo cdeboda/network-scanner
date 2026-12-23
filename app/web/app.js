@@ -35,7 +35,7 @@ async function api(path, body, extra) {
   return data;
 }
 function say(text, kind = "ok") {
-  const box = $("#message");
+  const box = $($("#settings").open ? "#settings-message" : "#message");
   box.className = kind; box.hidden = false;
   box.replaceChildren(el("span", {}, text), el("button", { class: "plain", "aria-label": "Dismiss", onclick: () => box.hidden = true }, "\u2715"));
   clearTimeout(say.timer);
@@ -54,6 +54,14 @@ function ask(title, text, yes, no = "Cancel") {
 }
 const ipNumber = ip => ip.split(".").reduce((n, part) => n * 256 + Number(part), 0);
 const when = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+// "Today", "Yesterday" or a count of days, with the exact time on hover.
+function ago(iso) {
+  if (!iso) return "";
+  const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(new Date()) - day(new Date(iso))) / 864e5);
+  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 60 ? `${days} days ago` : when(iso).split(",").slice(0, 2).join(",");
+}
+const took = s => { const n = Math.max(1, Math.round((new Date(s.finished) - new Date(s.started)) / 1000)); return n < 90 ? `took ${n} second${n === 1 ? "" : "s"}` : `took ${Math.floor(n / 60)} min ${n % 60} s`; };
 const plural = (n, one, many = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const profile = () => S.profiles[S.settings.activeProfile] || Object.values(S.profiles)[0];
 const macText = prefix => (prefix.match(/.{1,2}/g) || []).join("-");
@@ -66,9 +74,9 @@ async function copy(text, what) {
 function openTab(name) {
   $$("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
   $$("main > section").forEach(s => s.hidden = s.id !== "tab-" + name);
+  if (name === "devices") tryDo(showDevices)();
   if (name === "compare") tryDo(showCompare)();
   if (name === "history") tryDo(showHistory)();
-  if (name === "settings") showSettings();
 }
 $$("nav button").forEach(b => b.onclick = () => openTab(b.dataset.tab));
 
@@ -125,7 +133,7 @@ function checkRange() {
           : "This computer is not on this network, so MAC addresses and manufacturers will be missing. Connect to the building's network to get them.");
       }
       if (b && kind() === "custom" && b.block && text === b.block) parts.push("This whole block is taken from your old script and is not confirmed.");
-      if (b && !b.dhcp) parts.push("Add this building's DHCP range in Settings to scan it by name.");
+      if (b && !b.dhcp) parts.push("Add this building's DHCP range in Settings (the cog, top right) to scan it by name.");
       hint.textContent = parts.join(" ");
     } catch (e) { hint.classList.add("warn"); hint.textContent = e.message; }
   }, 250);
@@ -136,7 +144,7 @@ $("#range").oninput = () => { $("input[name=kind][value=custom]").checked = true
 $("#profile").onchange = tryDo(async e => {
   S.settings = await api("/api/settings", { activeProfile: e.target.value });
   fillProfile();
-  if (!$("#tab-settings").hidden) showSettings();
+  if (!$("#tab-devices").hidden) await showDevices();
 });
 
 $("#scan-form").onsubmit = tryDo(async e => {
@@ -174,8 +182,8 @@ async function follow(id) {
     $("#phase").textContent = r.state === "running" ? r.phase : "Finishing";
     $("#progress-text").textContent = looking
       ? `${r.checked.toLocaleString()} of ${plural(r.total, "address", "addresses")} checked, ${plural(r.found, "device")} found`
-      : `${r.described} of ${plural(r.found, "device")} described`;
-    $("#bar").value = r.total ? 0.85 * r.checked / r.total + (looking ? 0 : 0.15 * (r.found ? r.described / r.found : 1)) : 0;
+      : `${plural(r.found, "device")} found, details read for ${r.described}`;
+    $("#bar").value = r.progress;
     if (r.hosts.length || r.removed.length || r.state !== "running") drawResults();
     if (r.state !== "running") {
       if (r.state === "error") say("The scan ended early: " + r.error, "error");
@@ -196,13 +204,67 @@ async function openScan(id, quiet) {
   fillShow(); drawResults();
 }
 
+/* ---------- column widths ---------- */
+// Tables size themselves until a column edge is dragged. After that every column has a set width.
+const MIN_WIDTH = 48;
+const widthsOf = name => S.settings.columnWidths?.[name];
+function sizable(table, name, keys) {
+  table.dataset.name = name; table.keys = keys;
+  $$("thead th", table).forEach((th, i) => th.append(el("span", { class: "grip", title: "Drag to resize. Double-click to fit.",
+    onpointerdown: e => { if (e.button === 0) { e.preventDefault(); dragWidth(table, keys[i], e.clientX); } },
+    ondblclick: () => fitWidth(table, i) })));
+  applyWidths(table);
+}
+function applyWidths(table) {
+  const widths = widthsOf(table.dataset.name);
+  $("colgroup", table)?.remove();
+  table.classList.toggle("sized", !!widths);
+  $$(`[data-reset=${table.dataset.name}]`).forEach(b => b.hidden = !widths);
+  if (!widths) { table.style.width = ""; return; }
+  const sizes = table.keys.map(k => widths[k] || 150);
+  table.prepend(el("colgroup", {}, sizes.map(w => el("col", { style: `width:${w}px` }))));
+  table.style.width = sizes.reduce((a, b) => a + b, 0) + "px";
+}
+function setWidth(table, key, width) {
+  const name = table.dataset.name, all = S.settings.columnWidths ||= {};
+  if (!all[name]) all[name] = Object.fromEntries($$("thead th", table).map((th, i) => [table.keys[i], Math.round(th.getBoundingClientRect().width)]));
+  all[name][key] = Math.max(MIN_WIDTH, Math.round(width));
+  applyWidths(table);
+}
+const saveWidths = tryDo(async () => { await api("/api/settings", { columnWidths: S.settings.columnWidths }); });
+function dragWidth(table, key, startX) {
+  // Listens on the page, because a running scan redraws the table underneath the pointer.
+  const start = $$("thead th", table)[table.keys.indexOf(key)].getBoundingClientRect().width;
+  let moved = false;
+  const move = e => { if (moved || Math.abs(e.clientX - startX) > 2) { moved = true; document.body.classList.add("resizing"); setWidth(table, key, start + e.clientX - startX); } };
+  const stop = () => {
+    document.removeEventListener("pointermove", move);
+    for (const kind of ["pointerup", "pointercancel"]) document.removeEventListener(kind, stop);
+    document.body.classList.remove("resizing");
+    if (moved) saveWidths();
+  };
+  document.addEventListener("pointermove", move);
+  for (const kind of ["pointerup", "pointercancel"]) document.addEventListener(kind, stop);
+}
+function fitWidth(table, i) {
+  setWidth(table, table.keys[i], $$("thead th", table)[i].getBoundingClientRect().width);  // keeps the other columns as they are
+  $("colgroup", table).remove(); table.classList.remove("sized"); table.style.width = "max-content";
+  setWidth(table, table.keys[i], Math.ceil($$("thead th", table)[i].getBoundingClientRect().width) + 2);
+  saveWidths();
+}
+$$("[data-reset]").forEach(b => b.onclick = () => {
+  delete S.settings.columnWidths[b.dataset.reset];
+  $$("table").filter(t => t.dataset.name === b.dataset.reset).forEach(applyWidths);
+  b.hidden = true; saveWidths();
+});
+
 /* ---------- results table ---------- */
 const COLUMNS = [
-  ["ip", "IP address", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["hostname", "Hostname", true],
+  ["ip", "IP address", true], ["myName", "My name", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["hostname", "Hostname", true],
   ["announced", "Announced name", true],
   ["type", "Device type", true], ["model", "Model", true], ["range", "Range", true], ["change", "Since last scan", true], ["web", "Web page", true],
   ["portNames", "Open ports", false], ["title", "Page title", false], ["server", "Web server", false], ["cert", "Certificate", false],
-  ["banner", "Service greeting", false], ["foundBy", "Found by", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
+  ["banner", "Service greeting", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
 ];
 const hidden = () => new Set(S.settings.hiddenColumns || COLUMNS.filter(c => !c[2]).map(c => c[0]));
 const changeOf = h => scan.previous?.changes[h.ip] || "";
@@ -227,7 +289,7 @@ function drawResults() {
   const place = scan.meta.building || "Scan", hosts = [...scan.hosts.values()];
   $("#result-title").textContent = `${place}: ${plural(hosts.length, "device")}`;
   const state = { done: "", running: "Scanning now", cancelled: "Stopped early", error: "Ended with an error" }[scan.state];
-  $("#result-sub").textContent = [scan.meta.range, when(scan.started), state,
+  $("#result-sub").textContent = [scan.meta.range, when(scan.started), state, scan.meta.finished && took(scan.meta),
     scan.previous && `compared with ${when(scan.previous.started)}`].filter(Boolean).join("  \u00b7  ");
   $("#notes").replaceChildren(...scan.notes.map(n => el("div", { class: "note" }, n)));
   $("#to-compare").disabled = $("#export").inert = scan.state === "running";
@@ -260,13 +322,15 @@ function drawResults() {
   $("#empty").textContent = hosts.length ? "No devices match this search or filter."
     : scan.state === "running" ? "No devices found yet." : "Nothing answered in this range. Check that this computer is connected to the right network.";
   const gone = scan.previous?.gone || [];
+  sizable($("#hosts"), "hosts", cols.map(c => c[0]));
   $("#gone").hidden = !gone.length;
   $("#gone summary").textContent = `${plural(gone.length, "device")} from the last scan did not answer this time`;
   $("#gone ul").replaceChildren(...gone.map(h => el("li", {}, [h.ip, h.mac, h.hostname, h.model || h.vendor].filter(Boolean).join("  \u00b7  "))));
 }
 function cell(h, key) {
   const v = valueOf(h, key);
-  if (key === "ip") return el("td", { class: "num" }, el("button", { class: "plain", style: "padding:0", onclick: e => { e.stopPropagation(); showDevice(h); } }, h.ip), h.self ? el("div", { class: "muted" }, "This computer") : null);
+  if (key === "ip") return el("td", { class: "num" }, el("button", { class: "plain", style: "padding:0", onclick: e => { e.stopPropagation(); showDevice(h); } }, h.ip), h.self ? el("div", { class: "muted" }, "This computer") : null,
+    h.silent ? el("div", { class: "muted" }, "No answer when checked again") : null);
   if (key === "range" && v) return el("td", {}, el("span", { class: "tag " + (v === "Static" ? "info" : "") }, v));
   if (key === "change" && v) return el("td", {}, el("span", { class: "tag warn-tag" }, v));
   if (key === "web" && v) return el("td", { class: "num" }, el("a", { href: v, target: "_blank", rel: "noreferrer noopener" }, "Open"));
@@ -280,20 +344,49 @@ document.addEventListener("click", e => $$("details.menu[open]").forEach(d => { 
 /* ---------- one device ---------- */
 function showDevice(h) {
   const box = $("#device");
+  const name = el("input", { type: "text", value: h.myName || "", maxlength: 100 }), note = el("textarea", { maxlength: 2000 });
+  note.value = h.note || "";
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && `${h.hostname} (${h.nameSource})`],
     ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Range", h.range], ["Since last scan", changeOf(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
     ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
-    ["Found by", h.foundBy], ["Response", h.rtt === null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem]];
-  fill(box, el("h2", {}, h.ip),
+    ["Found by", h.foundBy], ["Response", h.rtt === null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem],
+    ["First seen", when(h.firstSeen)], ["Last seen", when(h.lastSeen)], ["Checked again", h.silent && `No answer, ${when(h.silent)}`]];
+  const inScan = scan && scan.hosts.get(h.ip)?.id === h.id;
+  const reload = async () => {
+    if (scan && scan.state !== "running") await openScan(scan.id, true);
+    if (!$("#tab-devices").hidden) await showDevices();
+  };
+  fill(box, el("h2", {}, h.myName ? `${h.myName} (${h.ip})` : h.ip),
+    h.id && el("div", { class: "numbers" }, el("label", { class: "field" }, "My name", name)),
+    h.id && el("label", { class: "field", style: "margin-top:8px" }, "My notes", note),
+    h.id && el("div", { class: "row" }, el("button", { onclick: tryIn(box, async () => {
+      await api("/api/device", { id: h.id, name: name.value, note: note.value });
+      box.close(); await reload(); say("Saved.");
+    }) }, "Save name and notes"), !h.mac && el("span", { class: "muted" }, "No MAC address, so these stay with this IP address in this profile.")),
     el("dl", {}, facts.filter(f => f[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     el("div", { class: "buttons" },
+      inScan && scan.meta.newest && el("button", { onclick: tryIn(box, async e => {
+        e.target.disabled = true; e.target.textContent = "Checking\u2026";
+        try {
+          const r = await api("/api/scan/refresh", { id: scan.id, ip: h.ip });
+          await reload(); box.close();
+          if (r.answered) showDevice(scan.hosts.get(h.ip));
+          say(r.answered ? `${h.ip} answered. Its details are up to date.` : `${h.ip} did not answer. Its earlier details were kept.`, r.answered ? "ok" : "error");
+        } finally { e.target.disabled = false; e.target.textContent = "Check again"; }
+      }) }, "Check again"),
+      !$("#tab-devices").hidden && el("button", { onclick: tryIn(box, async () => {
+        box.close();
+        if (!await ask("Forget this device?", `${h.myName || h.ip}: its name, notes and dates will be removed. It comes back if a scan finds it again.`, "Forget", "Keep it")) return;
+        await api("/api/device/forget", { id: h.id }); await reload();
+      }) }, "Forget"),
       h.mac && el("button", { onclick: () => { box.close(); correct(h); } }, "Correct the manufacturer"),
       h.mac && el("button", { onclick: () => copy(h.mac, "the MAC address") }, "Copy MAC"),
       h.web && el("button", { onclick: () => window.open(h.web, "_blank", "noopener,noreferrer") }, "Open web page"),
       el("button", { class: "primary", onclick: () => box.close() }, "Close")));
   box.showModal();
 }
+const tryIn = (box, work) => async (...args) => { try { await work(...args); } catch (e) { box.open ? alertIn(box, e.message) : say(e.message, "error"); } };
 function correct(h) {
   const box = $("#ask"), hex = h.mac.replaceAll("-", "");
   const existing = S.corrections.find(c => hex.startsWith(c.prefix));
@@ -309,7 +402,8 @@ function correct(h) {
         const rest = S.corrections.filter(c => c !== existing);
         S.corrections = await api("/api/corrections", { items: [...rest, { prefix: prefix.value, vendor: vendor.value, type: type.value }] });
         box.close();
-        if (scan.state !== "running") await openScan(scan.id, true);
+        if (scan && scan.state !== "running") await openScan(scan.id, true);
+        if (!$("#tab-devices").hidden) await showDevices();
         say("Saved your correction.");
       } catch (e) { alertIn(box, e.message); }
     } }, "Save")));
@@ -319,6 +413,37 @@ function alertIn(box, text) {
   $(".note", box)?.remove();
   $(".buttons", box).before(el("div", { class: "note", role: "alert", style: "margin-top:12px" }, text));
 }
+
+/* ---------- all devices ---------- */
+let known = [];
+async function showDevices() {
+  known = await api("/api/devices?profile=" + encodeURIComponent(S.settings.activeProfile));
+  drawDevices();
+}
+function drawDevices() {
+  const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), order = $("#devices-order").value;
+  const rows = known.filter(d => {
+    const text = [d.myName, d.note, ...d.ips, d.mac, d.vendor, d.hostname, d.announced, d.model, d.type].join(" ").toLowerCase();
+    return words.every(w => text.includes(w));
+  });
+  const byIp = (a, b) => ipNumber(a.ip) - ipNumber(b.ip), text = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  rows.sort({ last: (a, b) => text(b.lastSeen, a.lastSeen) || byIp(a, b), missing: (a, b) => text(a.lastSeen, b.lastSeen) || byIp(a, b),
+    new: (a, b) => text(b.firstSeen, a.firstSeen) || byIp(a, b), ip: byIp,
+    name: (a, b) => !a.myName - !b.myName || a.myName.localeCompare(b.myName) || byIp(a, b) }[order]);
+  $("#devices-title").textContent = `${profile().name}: ${plural(known.length, "device")}`;
+  const box = $("#devices-body");
+  if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, known.length ? "No devices match this search." : "Run a scan with this profile and its devices will be listed here."));
+  box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
+    el("thead", {}, el("tr", {}, ["My name", "IP address", "MAC address", "Device", "Last seen", "First seen", "My notes"].map(t => el("th", {}, t)))),
+    el("tbody", {}, rows.map(d => el("tr", { class: "click", onclick: e => { if (!e.target.closest("button")) showDevice(d); } },
+      el("td", { class: "long" }, el("button", { class: "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d) }, d.myName || "Add a name")),
+      el("td", { class: "num" }, lines(...d.ips)), el("td", { class: "num" }, d.mac || "Not available"),
+      el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor)),
+      el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
+      el("td", { class: "long" }, d.note)))))));
+  sizable($("table", box), "devices", ["myName", "ip", "mac", "device", "lastSeen", "firstSeen", "note"]);
+}
+$("#devices-search").oninput = $("#devices-order").onchange = drawDevices;
 
 /* ---------- compare ---------- */
 const TONE = { new: "warn-tag", open: "warn-tag", different: "bad", moved: "bad", online: "info", fill: "info", ok: "good", notseen: "bad", unconfirmed: "", reserved: "" };
@@ -374,7 +499,7 @@ async function showCompare() {
         el("td", { class: "num" }, i.ip),
         el("td", { class: "long" }, i.host ? lines(i.host.mac, i.host.hostname, i.host.model || i.host.vendor, i.host.type) : ""),
         el("td", { class: "long" }, i.row ? lines(i.row.macListed, i.row.hostname, [i.row.maker, i.row.model].filter(Boolean).join(" "), i.row.type, i.row.room && "Room " + i.row.room, `${i.row.sheet}, row ${i.row.row}`) : ""),
-        el("td", {}, i.detail ? el("div", {}, i.detail) : null, i.fills.map(f => el("div", {}, `${f.field}: `, el("strong", {}, f.found), " ", el("button", { class: "plain", style: "padding:0 4px", "aria-label": `Copy ${f.found}`, onclick: () => copy(f.found, f.found) }, "Copy"))))))))));
+        el("td", {}, i.detail ? el("div", {}, i.detail) : null, i.lastSeen ? el("div", { title: when(i.lastSeen) }, `${i.row.mac ? "This device" : "Something at this address"} last answered: ${ago(i.lastSeen)}.`) : null, i.fills.map(f => el("div", {}, `${f.field}: `, el("strong", {}, f.found), " ", el("button", { class: "plain", style: "padding:0 4px", "aria-label": `Copy ${f.found}`, onclick: () => copy(f.found, f.found) }, "Copy"))))))))));
 }
 const lines = (...parts) => parts.filter(Boolean).map((p, i) => el("div", { class: i ? "muted" : "" }, p));
 
@@ -386,7 +511,7 @@ async function showHistory() {
   box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
     el("thead", {}, el("tr", {}, ["When", "Building", "Range", "Devices", "Result", ""].map(t => el("th", {}, t)))),
     el("tbody", {}, S.scans.map(s => el("tr", {},
-      el("td", { class: "num" }, when(s.started)), el("td", {}, s.building || "\u2014"), el("td", { class: "long" }, s.range), el("td", { class: "num" }, s.found),
+      el("td", { class: "num" }, when(s.started), s.finished ? el("div", { class: "muted" }, took(s)) : null), el("td", {}, s.building || "\u2014"), el("td", { class: "long" }, s.range), el("td", { class: "num" }, s.found),
       el("td", {}, { done: "Complete", cancelled: "Stopped early", error: "Ended with an error" }[s.state] || s.state),
       el("td", { class: "num" }, el("button", { onclick: tryDo(async () => {
         if (scan?.state === "running") return say("Wait for the current scan to finish first.", "error");
@@ -417,7 +542,89 @@ function editor(columns, rows, addLabel) {
 }
 const FIELDS = [["any", "Anything"], ["vendor", "Manufacturer"], ["hostname", "Hostname"], ["title", "Page title"], ["server", "Web server"], ["cert", "Certificate"], ["banner", "Service greeting"], ["announced", "Announced name"], ["model", "Model"]];
 
-function showSettings() {
+function previewVendors(plan) {
+  const box = $("#ask"), total = plan.added.length + plan.renamed.length + plan.removed.length;
+  const finish = text => { box.close(); box.classList.remove("big"); if (text) say(text); };
+  const cancel = () => { finish(); api("/api/vendors/cancel", {}).catch(() => { }); };
+  box.oncancel = () => { box.classList.remove("big"); api("/api/vendors/cancel", {}).catch(() => { }); };
+  const LIMIT = 200;
+  const list = (title, rows, heads, row) => rows.length ? el("details", {}, el("summary", {}, `${title}: ${rows.length.toLocaleString()}`),
+    el("div", { class: "table-wrap tall" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map(h => el("th", {}, h)))),
+      el("tbody", {}, rows.slice(0, LIMIT).map(r => el("tr", {}, row(r).map(c => el("td", { class: "long" }, c))))))),
+    rows.length > LIMIT ? el("p", { class: "muted" }, `Showing the first ${LIMIT}. Download the full list to see the rest.`) : null) : el("p", {}, `${title}: none`);
+  const names = r => [macText(r[0]), r[1], r[2]].filter(Boolean);
+  const devices = list("Your devices that would change", plan.devices, ["MAC address", "Now", "Would become"], r => r.slice(0, 3));
+  if (plan.devices.length) devices.open = true;
+  box.classList.add("big");
+  fill(box, el("h2", {}, total ? "Manufacturer list update" : "Your list is up to date"),
+    el("p", { class: "muted" }, total ? `Your list is dated ${plan.oldDate}. The new one has ${plan.count.toLocaleString()} prefixes. Nothing has changed yet.` : `Nothing was added, renamed or removed since ${plan.oldDate}.`),
+    total ? [devices,
+      plan.overridden.length ? list("Changes your own corrections override", plan.overridden, ["MAC address", "New list says", "You will still see"], r => [r[0], r[2], r[3]]) : null,
+      list("Manufacturers added", plan.added, ["MAC starts with", "Name"], names),
+      list("Manufacturers renamed", plan.renamed, ["MAC starts with", "Now", "Would become"], names),
+      list("Manufacturers removed", plan.removed, ["MAC starts with", "Name"], names),
+      el("p", {}, el("a", { href: "/api/vendors/changes.csv?token=" + plan.token }, "Download the full list of changes"))] : null,
+    el("div", { class: "buttons" }, el("button", { onclick: cancel }, total ? "Cancel" : "Close"),
+      total ? el("button", { class: "primary", onclick: tryIn(box, async () => {
+        S.vendors = await api("/api/vendors/apply", { token: plan.token });
+        if (scan && scan.state !== "running") await openScan(scan.id, true);
+        finish("Applied the new manufacturer list."); drawVendors();
+      }) }, "Apply") : null));
+  box.showModal();
+}
+/* The popup. Each section is redrawn on its own, so saving one never drops edits made in another. */
+const SECTIONS = { profile: () => drawProfile(), vendors: () => drawVendors(), scan: () => drawScanSettings(), look: () => drawLook() };
+const saved = {};
+let section = "profile";
+const contents = name => JSON.stringify($$("input, select", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
+const unsaved = () => Object.keys(SECTIONS).filter(n => n !== "look" && contents(n) !== saved[n]);
+function markUnsaved() {
+  const names = unsaved();
+  $$("#settings-nav button").forEach(b => b.classList.toggle("unsaved", names.includes(b.dataset.set)));
+}
+function drawn(name) { saved[name] = contents(name); markUnsaved(); }
+function openSection(name) {
+  section = name;
+  $("#settings-message").hidden = true;
+  $$("#settings-nav button").forEach(b => b.setAttribute("aria-current", b.dataset.set === name));
+  Object.keys(SECTIONS).forEach(n => $("#set-" + n).hidden = n !== name);
+  $("#settings-body").scrollTop = 0;
+}
+function openSettings() {
+  $("#settings-message").hidden = true;
+  Object.values(SECTIONS).forEach(draw => draw());
+  openSection(section);
+  $("#settings").showModal();
+}
+const closeSettings = tryDo(async () => {
+  const names = unsaved();
+  if (names.length) {
+    const labels = names.map(n => $(`#settings-nav [data-set=${n}]`).textContent).join(" and ");
+    if (!await ask("Discard unsaved changes?", `You have changes in ${labels} that are not saved.`, "Discard changes", "Keep editing")) return openSection(names.includes(section) ? section : names[0]);
+  }
+  $("#settings").close();
+  const tab = $("nav [aria-selected=true]").dataset.tab;
+  if (tab !== "scan") openTab(tab);  // show what the new settings changed
+});
+$("#open-settings").onclick = openSettings;
+$("#close-settings").onclick = closeSettings;
+$$("#settings-nav button").forEach(b => b.onclick = () => openSection(b.dataset.set));
+$("#settings").addEventListener("input", markUnsaved);
+$("#settings").addEventListener("click", () => setTimeout(markUnsaved));
+$("#settings").addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); closeSettings(); } });
+$("#settings").addEventListener("cancel", e => { if (e.target === e.currentTarget) { e.preventDefault(); closeSettings(); } });
+
+function drawLook() {
+  const now = S.settings.theme || "system";
+  fill($("#set-look"), el("h2", {}, "Appearance"), el("div", { class: "choices", role: "radiogroup", "aria-label": "Theme" },
+    [["system", "Use system setting"], ["light", "Light"], ["dark", "Dark"]].map(([value, label]) => el("label", { class: "check" },
+      el("input", { type: "radio", name: "theme", value, checked: value === now, onchange: tryDo(async () => {
+        applyTheme(value);
+        S.settings = await api("/api/settings", { theme: value });
+      }) }), label))),
+    el("p", { class: "muted" }, `Network Scanner ${S.version}. Your profiles, settings and scans are in ${S.dataFolder}`));
+}
+function drawProfile() {
   const p = profile(), key = S.settings.activeProfile;
   const name = el("input", { type: "text", value: p.name });
   const buildings = editor([{ key: "name", label: "Building" }, { key: "static", label: "Static range", hint: "10.40.8.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
@@ -427,7 +634,7 @@ function showSettings() {
     const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: rules.read().filter(x => x.contains || x.type) } });
     S.profiles = r.profiles;
     S.settings = await api("/api/settings", { activeProfile: r.key });
-    fillProfile(); showSettings();
+    fillProfile(); drawProfile();
   };
   fill($("#set-profile"), el("h2", {}, "Profile"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
     el("p", { class: "muted" }, "A profile holds one site's buildings and address ranges. Ranges can be a network (10.40.8.0/24), a span (10.40.9.0-10.40.15.254), or several separated by commas."),
@@ -438,31 +645,42 @@ function showSettings() {
       el("button", { class: "plain", onclick: tryDo(async () => {
         if (!await ask("Delete this profile?", `${p.name} and its ${plural(p.buildings.length, "building")} will be removed. Saved scans are kept.`, "Delete", "Keep it")) return;
         const r = await api("/api/profile/delete", { key });
-        S.profiles = r.profiles; S.settings = r.settings; fillProfile(); showSettings();
+        S.profiles = r.profiles; S.settings = r.settings; fillProfile(); drawProfile(); say("Deleted the profile.");
       }) }, "Delete profile")));
+  drawn("profile");
+}
 
+function drawVendors() {
   const v = S.vendors;
   const fixes = editor([{ key: "prefix", label: "MAC starts with", hint: "00-12-5F" }, { key: "vendor", label: "Manufacturer" }, { key: "type", label: "Device type (optional)" }],
     S.corrections.map(c => ({ ...c, prefix: macText(c.prefix) })), "Add correction");
   const update = el("button", { onclick: tryDo(async () => {
     update.disabled = true;
-    const timer = setInterval(async () => { try { update.textContent = (await api("/api/vendor-status")).status || "Updating"; } catch { } }, 700);
-    try {
-      S.vendors = await api("/api/vendors/update", {});
-      if (scan && scan.state !== "running") await openScan(scan.id, true);
-      say(`Updated the manufacturer list: ${S.vendors.count.toLocaleString()} prefixes, ${S.vendors.added.toLocaleString()} new.`);
-    } finally { clearInterval(timer); showSettings(); }
-  }) }, "Update vendor list");
+    const timer = setInterval(async () => { try { update.textContent = (await api("/api/vendor-status")).status || "Checking"; } catch { } }, 700);
+    let plan;
+    try { plan = await api("/api/vendors/preview", {}); }
+    finally { clearInterval(timer); update.disabled = false; update.textContent = "Check for updates"; }
+    previewVendors(plan);
+  }) }, "Check for updates");
+  const undo = v.canUndo && el("button", { class: "plain", onclick: tryDo(async () => {
+    if (!await ask("Go back to the earlier list?", "This undoes your last manufacturer list update. Your corrections are not affected.", "Undo update")) return;
+    S.vendors = await api("/api/vendors/undo", {});
+    if (scan && scan.state !== "running") await openScan(scan.id, true);
+    drawVendors(); say("Went back to the earlier list.");
+  }) }, "Undo last update");
   $("#set-vendors").replaceChildren(el("h2", {}, "MAC manufacturers"),
     el("p", {}, `${v.count.toLocaleString()} prefixes, dated ${v.date || "unknown"} (${v.source}).`),
-    el("p", { class: "muted" }, "Updating downloads the full public list from IEEE. Your devices' MAC addresses are never sent anywhere."), el("div", { class: "row" }, update),
+    el("p", { class: "muted" }, "This downloads the full public list from IEEE and shows what would change. Nothing changes until you choose Apply. Your devices' MAC addresses are never sent anywhere."), el("div", { class: "row" }, update, undo || ""),
     el("h3", {}, "Your corrections"), el("p", { class: "muted" }, "These win over the IEEE list and are kept when the list or the app is updated."), fixes.node,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
       S.corrections = await api("/api/corrections", { items: fixes.read() });
       if (scan && scan.state !== "running") await openScan(scan.id, true);
-      showSettings(); say("Saved your corrections.");
+      drawVendors(); say("Saved your corrections.");
     }) }, "Save corrections")));
+  drawn("vendors");
+}
 
+function drawScanSettings() {
   const s = S.settings, number = (k, label) => el("label", { class: "field" }, label, el("input", { type: "text", inputmode: "numeric", "data-s": k, value: s[k] }));
   const box = $("#set-scan");
   box.replaceChildren(el("h2", {}, "Scan settings"),
@@ -474,9 +692,9 @@ function showSettings() {
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
       const body = Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, i.value.trim()]));
       S.settings = await api("/api/settings", { ...body, askDevices: $("#ask-devices").checked });
-      showSettings(); say("Saved the scan settings.");
+      drawScanSettings(); say("Saved the scan settings.");
     }) }, "Save scan settings")));
-  $("#about").textContent = `Network Scanner ${S.version}. Your profiles, settings and scans are in ${S.dataFolder}`;
+  drawn("scan");
 }
 
 /* ---------- start ---------- */

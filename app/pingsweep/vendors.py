@@ -7,6 +7,8 @@ data folder or the one that ships with the app.
 import csv
 import io
 import os
+import re
+import secrets
 import threading
 import urllib.error
 import urllib.request
@@ -21,6 +23,11 @@ SOURCES = (
 )
 PRIVATE = "Private registration"
 RANDOM = "Private or randomized MAC"
+
+
+def _plain(name):
+    """A name without case, spaces or punctuation, so trivial edits do not count as changes."""
+    return re.sub(r"\W", "", name).casefold()
 
 
 class UpdateError(Exception):
@@ -58,7 +65,9 @@ def write_list(path, table, date):
 class Vendors:
     def __init__(self, builtin_path, data_path):
         self.builtin_path, self.data_path = builtin_path, data_path
+        self.previous_path = os.path.join(os.path.dirname(data_path), "vendors.previous.tsv")
         self.lock = threading.Lock()
+        self.pending = None
         self.load()
 
     def load(self):
@@ -68,9 +77,10 @@ class Vendors:
         self.date, self.table = saved if self.source == "downloaded" else built
 
     def info(self):
-        return {"date": self.date, "count": len(self.table), "source": self.source}
+        return {"date": self.date, "count": len(self.table), "source": self.source,
+                "canUndo": os.path.exists(self.previous_path)}
 
-    def lookup(self, mac, corrections=()):
+    def lookup(self, mac, corrections=(), table=None):
         """Return (vendor, device type from a correction or '')."""
         digits = norm_mac(mac)
         if not digits:
@@ -83,14 +93,17 @@ class Vendors:
         if best:
             return best.get("vendor", ""), best.get("type", "")
         for size in (9, 7, 6):
-            name = self.table.get(digits[:size])
+            name = (self.table if table is None else table).get(digits[:size])
             # IEEE lists itself as the owner of blocks it splits into smaller ones.
             if name and not name.upper().startswith("IEEE REGISTRATION AUTHORITY"):
                 return (PRIVATE if name.strip().lower() == "private" else name), ""
         return (RANDOM if is_local_mac(digits) else "Unknown"), ""
 
-    def update(self, progress=lambda text: None):
-        """Download all three IEEE lists. The current list stays unless all succeed."""
+    def preview(self, macs=(), corrections=(), progress=lambda text: None):
+        """Download the newest lists and describe what applying them would change.
+
+        Nothing is saved until apply() is called with the returned token.
+        """
         if not self.lock.acquire(blocking=False):
             raise UpdateError("An update is already running.")
         try:
@@ -98,13 +111,63 @@ class Vendors:
             for index, (name, url, size, minimum) in enumerate(SOURCES, 1):
                 progress("Downloading list %d of 3" % index)
                 table.update(self._fetch(name, url, size, minimum))
-            before = self.table
-            write_list(self.data_path, table, datetime.now().strftime("%Y-%m-%d"))
-            self.load()
-            added = sum(1 for prefix in table if prefix not in before)
-            return dict(self.info(), added=added)
+            progress("Comparing")
+            old = self.table
+            result = {
+                "token": secrets.token_hex(8), "count": len(table), "oldDate": self.date,
+                "added": [[p, "", table[p]] for p in sorted(table) if p not in old],
+                "removed": [[p, old[p], ""] for p in sorted(old) if p not in table],
+                "renamed": [[p, old[p], table[p]] for p in sorted(table)
+                            if p in old and _plain(old[p]) != _plain(table[p])],
+                "devices": [], "overridden": []}
+            for mac in macs:
+                before, after = self.lookup(mac)[0], self.lookup(mac, (), table)[0]
+                if _plain(before) != _plain(after):
+                    own = self.lookup(mac, corrections)[0] if any(
+                        norm_mac(mac).startswith(c["prefix"]) for c in corrections) else ""
+                    result["overridden" if own else "devices"].append([mac, before, after, own])
+            self.pending = (result, table)
+            return result
         finally:
             self.lock.release()
+
+    def _take(self, token):
+        if not self.pending or self.pending[0]["token"] != token:
+            raise UpdateError("That update is no longer waiting. Check for updates again.")
+        return self.pending
+
+    def changes_csv(self, token):
+        """The full list of changes, for reading in Excel."""
+        result, _ = self._take(token)
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(["Change", "MAC prefix", "Current name", "New name"])
+        for label, key in (("Added", "added"), ("Renamed", "renamed"), ("Removed", "removed")):
+            for prefix, old, new in result[key]:
+                spaced = "-".join(prefix[i:i + 2] for i in range(0, len(prefix), 2))
+                writer.writerow([label, spaced] + ["'" + n if n[:1] in tuple("=+-@") else n for n in (old, new)])
+        return ("\ufeff" + out.getvalue()).encode("utf-8")
+
+    def apply(self, token):
+        _, table = self._take(token)
+        with self.lock:
+            write_list(self.previous_path, self.table, self.date)
+            write_list(self.data_path, table, datetime.now().strftime("%Y-%m-%d"))
+            self.pending = None
+            self.load()
+        return self.info()
+
+    def cancel(self):
+        self.pending = None
+
+    def undo(self):
+        """Go back to the list that was in use before the last update."""
+        with self.lock:
+            if not read_list(self.previous_path)[1]:
+                raise UpdateError("There is no earlier list to go back to.")
+            os.replace(self.previous_path, self.data_path)
+            self.load()
+        return self.info()
 
     @staticmethod
     def _fetch(name, url, size, minimum):

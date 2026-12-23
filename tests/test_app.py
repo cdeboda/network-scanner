@@ -2,7 +2,8 @@
 import csv, http.server, io, json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
-from pingsweep import compare, export, fingerprint, netutil as n, scanner, vendors, workbook
+from unittest import mock
+from pingsweep import compare, devices, export, fingerprint, netutil as n, scanner, vendors, workbook
 from pingsweep.rules import Classifier
 from pingsweep.server import App, Handler, Server
 from pingsweep.store import Store, StoreError
@@ -50,9 +51,18 @@ class Vendor(unittest.TestCase):
         try:
             path = os.path.join(tempfile.mkdtemp(), "v.tsv"); v = vendors.Vendors(os.path.join(DEF, "vendors.tsv"), path)
             H.broken = True; before = v.info()
-            with self.assertRaises(vendors.UpdateError): v.update()
+            with self.assertRaises(vendors.UpdateError): v.preview()
             self.assertEqual(v.info(), before); self.assertFalse(os.path.exists(path))
-            H.broken = False; self.assertEqual(v.update()["count"], 93000); self.assertEqual(vendors.Vendors(os.path.join(DEF, "vendors.tsv"), path).source, "downloaded")
+            H.broken = False; own = [{"prefix": "0005A7", "vendor": "Mine", "type": ""}]
+            p = v.preview(["00-05-A6-01-02-03", "00-05-A7-01-02-03"], own); self.assertEqual(v.info(), before); self.assertFalse(os.path.exists(path))
+            self.assertEqual(p["count"], 93000); self.assertEqual(len(p["added"]) - len(p["removed"]), 93000 - before["count"]); self.assertTrue(p["renamed"])
+            self.assertEqual([d[0] for d in p["devices"]], ["00-05-A6-01-02-03"]); self.assertEqual(p["overridden"][0][3], "Mine")
+            self.assertEqual(v.changes_csv(p["token"]).count(b"\r\n"), 1 + len(p["added"]) + len(p["removed"]) + len(p["renamed"]))
+            with self.assertRaises(vendors.UpdateError): v.apply("wrong")
+            self.assertTrue(v.apply(p["token"])["canUndo"]); self.assertEqual(len(v.table), 93000); self.assertEqual(vendors.Vendors(os.path.join(DEF, "vendors.tsv"), path).source, "downloaded")
+            with self.assertRaises(vendors.UpdateError): v.apply(p["token"])
+            back = v.undo(); self.assertEqual((back["count"], back["canUndo"]), (before["count"], False)); self.assertIn("Extron", v.lookup("00:05:a6:01:02:03")[0])
+            v.preview(); v.cancel(); self.assertEqual(v.info()["count"], before["count"])
         finally: vendors.SOURCES = old; srv.shutdown()
 
 class Rules(unittest.TestCase):
@@ -144,9 +154,39 @@ class Stall(unittest.TestCase):
         conf = dict(json.load(open(os.path.join(DEF, "settings.json"))), pingTimeout=100, pingAttempts=1, workers=4, portList=[])
         old, scanner.STALL_SECONDS = scanner.STALL_SECONDS, 1; hang = threading.Event()
         s = scanner.Scan({"range": "10.0.0.1-9"}, conf, lambda h: h)
-        s._discover = lambda v, second: hang.wait(30) and None
+        s._discover = lambda v, stage: hang.wait(30) and None
         try: s.thread.start(); s.thread.join(8); self.assertFalse(s.thread.is_alive()); self.assertEqual(s.state, "error"); self.assertIn("kept", s.error)
         finally: scanner.STALL_SECONDS = old; hang.set()
+
+class Known(unittest.TestCase):
+    M = "00-05-A6-01-02-03"
+    def test_store(self):
+        path = os.path.join(tempfile.mkdtemp(), "devices.json"); key = "mac:0005A6010203"
+        old = [rec([host("10.0.0.5", self.M), host("10.0.0.9")], started="2026-12-01T10:00:00", profileKey="a"), rec([host("10.0.0.6", self.M)], started="2026-12-05T10:00:00", profileKey="a")]
+        d = devices.Devices(path, iter(old)); self.assertEqual(d.last_seen(self.M, "", "a"), "2026-12-05T10:00:00"); self.assertEqual(d.last_seen("", "10.0.0.9", "a"), "2026-12-01T10:00:00")
+        self.assertEqual(d.last_seen(self.M, "", "b"), "")
+        d.edit(key, "  Rack  amp ", "x" * 3000); d.add(rec([host("10.9.0.6", self.M)], started="2026-12-07T10:00:00", profileKey="b"))
+        d.add(rec([host("10.0.0.7", self.M)], started="2026-11-01T10:00:00", profileKey="a"))
+        d = devices.Devices(path, iter(())); h = d.label(host("10.0.0.77", self.M), "a")
+        self.assertEqual((h["myName"], len(h["note"]), h["firstSeen"], h["lastSeen"]), ("Rack amp", 2000, "2026-11-01T10:00:00", "2026-12-05T10:00:00"))
+        self.assertEqual([k["ips"] for k in d.known("a") if k["id"] == key], [["10.0.0.6"]])
+        for bad in ("", None, "mac:zz", "ip:../x:1"):
+            with self.assertRaises(StoreError): d.edit(bad, "a", "")
+        d.forget(key); self.assertEqual(d.known("b"), [])
+        open(path, "w").write("{broken"); self.assertEqual(devices.Devices(path, iter(old)).last_seen(self.M, "", "a"), "2026-12-05T10:00:00"); self.assertTrue(os.path.exists(path + ".damaged"))
+
+class ArpFirst(unittest.TestCase):
+    def test_recheck(self):
+        """A device silent in the first pass is found by the recheck, and one that only answers ping is kept."""
+        calls = {}; answers = {"10.0.0.1": 1, "10.0.0.2": 2}
+        def arp(ip, *a, **k):
+            calls[ip] = calls.get(ip, 0) + 1
+            return "00-05-A6-00-00-0" + ip[-1] if calls[ip] >= answers.get(ip, 99) else ""
+        nic = dict(ip="10.0.0.9", first=n.ip_int("10.0.0.1"), last=n.ip_int("10.0.0.30"), mac="00-05-A6-00-00-09", name="t", prefix=27, gateway="", mask="255.255.255.224")
+        with mock.patch.object(scanner.osnet, "adapters", lambda: [nic]), mock.patch.object(scanner.osnet, "live_arp", lambda: True), mock.patch.object(scanner.osnet, "arp", arp), \
+             mock.patch.object(scanner.osnet, "ping", lambda ip, *a, **k: (True, 64, 1.0) if ip == "10.0.0.3" else (False, None, None)), mock.patch.object(scanner.Scan, "_describe", lambda self, h: None, create=True):
+            s = scanner.Scan({"range": "10.0.0.1-6"}, dict(json.load(open(os.path.join(DEF, "settings.json"))), portList=[]), lambda h: h); s.thread.start(); s.thread.join(30)
+        self.assertEqual((s.state, sorted(s.hosts)), ("done", ["10.0.0.1", "10.0.0.2", "10.0.0.3"]), s.error)
 
 class Web(unittest.TestCase):
     @classmethod
@@ -170,9 +210,27 @@ class Web(unittest.TestCase):
             s = json.loads(self.call("/api/live")[1]);
             if s["state"] != "running": break
             time.sleep(.1)
-        self.assertEqual((s["state"], s["found"]), ("done", 1)); time.sleep(.3)
+        self.assertEqual((s["state"], s["found"]), ("done", 1)); r = json.loads(self.call("/api/scan/" + sid)[1]); self.assertTrue(r["newest"]); h = r["hosts"][0]; self.assertTrue(h["lastSeen"])
+        self.assertEqual(self.call("/api/device", {"id": h["id"], "name": "=Loop", "note": "hi"})[0], 200)
+        self.assertEqual(json.loads(self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.1"})[1]), {"answered": True})
+        r = json.loads(self.call("/api/scan/" + sid)[1])["hosts"][0]; self.assertEqual((r["myName"], r["range"]), ("=Loop", h["range"])); self.assertIn("checked", r)
+        known = json.loads(self.call("/api/devices?profile=example-campus")[1]); self.assertEqual([(k["myName"], k["ips"]) for k in known], [("=Loop", ["127.0.0.1"])])
+        with mock.patch.object(scanner.Scan, "_discover", lambda *a: None): self.assertEqual(json.loads(self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.1"})[1]), {"answered": False})
+        r = json.loads(self.call("/api/scan/" + sid)[1])["hosts"]; self.assertEqual((len(r), bool(r[0]["silent"])), (1, True)); self.assertEqual(self.call("/api/scan/refresh", {"id": sid, "ip": "1.2.3.4"})[0], 400)
+        self.app.devices.add(rec([host("127.0.0.2", "00-05-A6-01-02-03")], started="2026-12-01T10:00:00", profileKey="example-campus"))
+        old, self.app.current_book = self.app.current_book, lambda: book([["127.0.0.2", "00-05-A6-01-02-03", "amp", "", "", "", "", "", ""]])
+        r = json.loads(self.call("/api/scan/" + sid)[1]); r["ranges"] = n.parse_ranges("127.0.0.1-3"); r["range"] = "127.0.0.1-127.0.0.3"; self.app.store.save_scan(r)
+        items = json.loads(self.call("/api/compare/" + sid)[1])["items"]; self.assertEqual([i["lastSeen"] for i in items if i["ip"] == "127.0.0.2"], ["2026-12-01T10:00:00"])
+        self.assertIn(b"PK", self.call("/api/export/%s/compare.xlsx" % sid)[1][:2]); self.app.current_book = old
+        self.assertIn("'=Loop", self.call("/api/export/%s/scan.csv" % sid)[1].decode("utf-8-sig"))
         for f in ("scan.xlsx", "scan.csv"): self.assertEqual(self.call("/api/export/%s/%s" % (sid, f))[0], 200)
         self.assertEqual(self.call("/api/compare/" + sid)[0], 400); self.assertEqual(json.loads(self.call("/api/state")[1])["scans"][0]["id"], sid)
+    def test_look(self):
+        page = lambda: self.call("/")[1].split(b">")[1]
+        self.assertIn(b'data-choice="system"', page()); self.assertEqual(self.call("/api/settings", {"theme": "x"})[0], 400)
+        self.assertEqual(self.call("/api/settings", {"theme": "dark"})[0], 200); self.assertIn(b'data-choice="dark"', page())
+        got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
+        self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})
     def test_store(self):
         self.assertEqual(self.call("/api/settings", {"workers": 0})[0], 400); self.assertEqual(self.call("/api/settings", {"ports": "80, x"})[0], 400)
         self.assertEqual(self.call("/api/profile/save", {"key": "../x", "profile": {"name": "a"}})[0], 400)

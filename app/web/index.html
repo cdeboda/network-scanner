@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Network Scanner</title>
 <link rel="icon" href="icon.svg">
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,12 +13,15 @@
   <h1>Network Scanner</h1>
   <nav role="tablist" aria-label="Sections">
     <button role="tab" data-tab="scan">Scan</button>
+    <button role="tab" data-tab="devices">Devices</button>
     <button role="tab" data-tab="compare">Compare with list</button>
     <button role="tab" data-tab="history">History</button>
-    <button role="tab" data-tab="settings">Settings</button>
   </nav>
   <div class="right">
     <label>Profile <select id="profile"></select></label>
+    <button id="open-settings" class="plain icon" title="Settings" aria-label="Settings" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.33 4.32c.43-1.76 2.92-1.76 3.35 0a1.72 1.72 0 0 0 2.57 1.06c1.54-.94 3.31.83 2.37 2.37a1.72 1.72 0 0 0 1.07 2.57c1.75.43 1.75 2.92 0 3.35a1.72 1.72 0 0 0-1.07 2.57c.94 1.54-.83 3.31-2.37 2.37a1.72 1.72 0 0 0-2.57 1.07c-.43 1.75-2.92 1.75-3.35 0a1.72 1.72 0 0 0-2.57-1.07c-1.54.94-3.31-.83-2.37-2.37a1.72 1.72 0 0 0-1.07-2.57c-1.75-.43-1.75-2.92 0-3.35a1.72 1.72 0 0 0 1.07-2.57c-.94-1.54.83-3.31 2.37-2.37 1 .61 2.3.07 2.57-1.06z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
     <button id="quit" class="plain">Quit</button>
   </div>
 </header>
@@ -36,7 +40,7 @@
       </fieldset>
       <label class="field grow">Range to scan <input id="range" autocomplete="off" spellcheck="false" placeholder="10.40.8.0/24 or 10.40.8.10-10.40.8.254"></label>
       <button id="start" class="primary">Start scan</button>
-      <label class="check wide"><input type="checkbox" id="thorough"> Thorough scan: check silent addresses a second time (slower)</label>
+      <label class="check wide"><input type="checkbox" id="thorough"> Thorough scan: wait and check silent addresses once more (slower)</label>
       <p id="hint" class="hint wide"></p>
     </form>
     <div id="progress" hidden>
@@ -50,6 +54,7 @@
         <input id="search" type="search" placeholder="Search these devices" aria-label="Search these devices">
         <select id="show" aria-label="Show"></select>
         <details id="columns" class="menu"><summary>Columns</summary><div></div></details>
+        <button class="plain" data-reset="hosts" hidden>Reset widths</button>
         <span class="spacer"></span>
         <button id="to-compare" type="button">Compare with list</button>
         <details class="menu" id="export"><summary>Export</summary><div>
@@ -62,6 +67,19 @@
     <p id="start-here" class="empty">Choose a building and start a scan. Devices appear here as they are found.</p>
   </section>
 
+  <section id="tab-devices" role="tabpanel" hidden>
+    <div class="title"><h2 id="devices-title">Devices</h2><p class="muted">Every device seen with this profile. Your names and notes stay with a device when its IP address changes.</p></div>
+    <div class="toolbar">
+      <input id="devices-search" type="search" placeholder="Search names, notes and details" aria-label="Search all devices">
+      <select id="devices-order" aria-label="Order">
+        <option value="last">Last seen, newest first</option><option value="missing">Last seen, oldest first</option>
+        <option value="new">First seen, newest first</option><option value="ip">IP address</option><option value="name">My name</option>
+      </select>
+      <button class="plain" data-reset="devices" hidden>Reset widths</button>
+    </div>
+    <div id="devices-body"></div>
+  </section>
+
   <section id="tab-compare" role="tabpanel" hidden>
     <div class="card" id="book"></div>
     <div id="compare-body"></div>
@@ -71,14 +89,18 @@
     <h2>Saved scans</h2>
     <div id="history"></div>
   </section>
-
-  <section id="tab-settings" role="tabpanel" hidden>
-    <div class="card" id="set-profile"></div>
-    <div class="card" id="set-vendors"></div>
-    <div class="card" id="set-scan"></div>
-    <p class="muted" id="about"></p>
-  </section>
 </main>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="settings-top"><h2 id="settings-title">Settings</h2><button id="close-settings" class="plain" aria-label="Close settings">✕</button></div>
+  <div id="settings-nav">
+    <button data-set="profile">Profile</button><button data-set="vendors">Manufacturers</button>
+    <button data-set="scan">Scan settings</button><button data-set="look">Appearance</button>
+  </div>
+  <div id="settings-body">
+    <div id="settings-message" role="status" hidden></div>
+    <div id="set-profile"></div><div id="set-vendors"></div><div id="set-scan"></div><div id="set-look"></div>
+  </div>
+</dialog>
 <dialog id="device"></dialog>
 <dialog id="ask"></dialog>
 <script src="app.js"></script>

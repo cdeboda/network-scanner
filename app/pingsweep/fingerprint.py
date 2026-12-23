@@ -58,17 +58,8 @@ def open_ports(ip, ports, timeout, batch=6):
 
 def any_port(ip, ports, timeout):
     """True as soon as one port accepts a connection."""
-    for port in ports:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        try:
-            if sock.connect_ex((ip, port)) == 0:
-                return True
-        except OSError:
-            pass
-        finally:
-            sock.close()
-    return False
+    # Six at a time: much faster than one by one, without looking like an attack.
+    return any(open_ports(ip, ports[start:start + 6], timeout) for start in range(0, len(ports), 6))
 
 
 def _tls_context():
@@ -303,6 +294,7 @@ def announced(ip, timeout, port=5353):
                 sock.settimeout(left)
                 data, sender = sock.recvfrom(9000)
                 if sender[0] == ip:
+                    deadline = min(deadline, time.monotonic() + 0.3)  # allow for a second packet
                     try:
                         _read_announcement(data, reverse, names, result)
                     except (IndexError, ValueError, struct.error):

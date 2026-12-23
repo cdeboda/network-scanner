@@ -24,7 +24,8 @@ SCANNING
    it recognizes the network.
 3. Choose Static, DHCP, Both or Custom, then Start scan.
 
-DHCP stays greyed out until you enter that building's DHCP range in Settings.
+DHCP stays greyed out until you enter that building's DHCP range in Settings
+(the cog at the top right).
 Until then, use Custom. For most buildings Custom starts with the whole block
 from the old script, which has not been confirmed.
 
@@ -34,8 +35,24 @@ how a device actually got its address.
 At home or on any other network, switch the profile at the top right to
 General. It scans the network you are connected to.
 
-Click a device for everything the scan learned about it. Scans are saved
+On your own network, addresses that stay silent are checked again automatically.
+"Thorough scan" waits a moment and checks them once more.
+
+Click a device for everything the scan learned about it. There you can give it
+your own name and notes, or choose "Check again" to rescan only that device. If
+it does not answer, its earlier details are kept. Scans are saved
 automatically, and each one is compared with the last scan of the same range.
+
+
+ALL YOUR DEVICES
+----------------
+"Devices" lists every device seen with the current profile, when it was first
+and last seen, and your names and notes. Sort by "Last seen, oldest first" to
+find devices that have gone quiet.
+
+Names and notes follow a device by its MAC address, even when its IP changes.
+When the MAC cannot be read (another network), they stay with the IP address.
+Some phones and laptops change their MAC, and then appear as a new device.
 
 
 COMPARING WITH YOUR MASTER LIST
@@ -63,13 +80,23 @@ is not proof that the address is free.
 
 SETTINGS
 --------
+Open Settings with the cog at the top right. Each section has its own Save
+button, and the app asks before closing if something is not saved.
+
 Profiles       Buildings, ranges and your own device rules. Example Campus is
                one profile. Add others for other sites.
-Manufacturers  "Update vendor list" downloads the latest IEEE list. This needs
-               internet. Your MAC addresses are never sent anywhere.
+Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
+               would be added, renamed or removed, and which of your devices
+               would change. Nothing changes until you choose Apply, and "Undo
+               last update" goes back. This needs internet. Your MAC addresses
+               are never sent anywhere.
                Your own corrections are kept separately and always win.
 Scan settings  Speed, waiting times and which ports to check. If scans miss
                devices on slow Wi-Fi, lower "Addresses checked at once".
+Appearance     Light, Dark or Use system setting.
+
+Drag a column edge to resize it, or double-click the edge to fit its contents.
+The widths are remembered. "Reset widths" puts them back.
 
 
 FOLDERS

@@ -2,12 +2,12 @@
 import csv
 import io
 
-COLUMNS = (("ip", "IP"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("hostname", "Hostname"),
+COLUMNS = (("ip", "IP"), ("myName", "My Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("hostname", "Hostname"),
            ("announced", "Announced Name"),
            ("type", "Device Type"), ("model", "Model"), ("range", "Range"), ("web", "Web Page"),
            ("portNames", "Open Ports"), ("title", "Web Page Title"), ("server", "Web Server"),
            ("cert", "HTTPS Certificate"), ("banner", "Service Greeting"), ("netbios", "Windows Name"),
-           ("foundBy", "Found By"), ("ttl", "TTL"), ("rtt", "Response (ms)"))
+           ("note", "My Notes"), ("firstSeen", "First Seen"), ("lastSeen", "Last Seen"), ("foundBy", "Found By"), ("ttl", "TTL"), ("rtt", "Response (ms)"))
 
 
 def _cell_text(value):
@@ -93,8 +93,8 @@ def compare_xlsx(result, values_for):
         host, row = i["host"] or {}, i["row"] or {}
         rows.append([labels[i["status"]], i["ip"], host.get("mac"), row.get("macListed"), host.get("hostname"),
                      row.get("hostname"), host.get("vendor"), row.get("maker"), row.get("model"), row.get("type"),
-                     row.get("room"), row.get("sheet"), row.get("row"), i["detail"], row.get("note")])
+                     row.get("room"), row.get("sheet"), row.get("row"), i["detail"], (i.get("lastSeen") or "").replace("T", " "), row.get("note")])
     _sheet(book, "Full comparison", ["Result", "IP", "MAC found", "MAC listed", "Hostname found", "Hostname listed",
                                      "Manufacturer found", "Manufacturer listed", "Model listed", "Type listed",
-                                     "Room", "Sheet", "Row", "Detail", "Your note"], rows, False)
+                                     "Room", "Sheet", "Row", "Detail", "Last seen", "Your note"], rows, False)
     return _save(book)
