@@ -145,6 +145,8 @@ class Announce(unittest.TestCase):
         sock = socket.create_server(("127.0.0.1", 0)); self.addCleanup(sock.close); threading.Thread(target=device, args=(sock,), daemon=True).start()
         self.assertEqual(fingerprint._tplink_tcp("127.0.0.1", sock.getsockname()[1], 1)[:2], ("Den", "HS210"))
         self.assertIn("smart home", CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="SHIP 2.0"))[0]); self.assertEqual(CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="nginx"))[0], "Network equipment")
+        for m, cert, want in (("BE63", "CN=tplinkdeco.net", "Network"), ("X50-Outdoor", "", "Network"), ("", "CN=tplinkdeco.net", "Network"), ("Archer AX55", "", "Network"), ("EAP670", "", "Network"), ("ZZ900", "", "Kasa or Tapo"), ("", "", "Kasa or Tapo"), ("KS240", "", "Kasa smart switch")):
+            self.assertIn(want, CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc", smartHome=True, model=m, cert=cert, ports=[80, 443]))[0], m)
         nic, asked, real = {"ip": "10.1.0.9", "first": n.ip_int("10.1.0.0"), "last": n.ip_int("10.1.0.255")}, [], fingerprint.shout; self.addCleanup(setattr, fingerprint, "shout", real)
         fingerprint.shout = lambda nic, kind, s: asked.append(kind) or {"10.1.0.5": {"model": "HS200"}}
         for skip, want in (("", {"model": "HS200"}), ("10.1.0.77", {}), ("10.2.0.0/24", {"model": "HS200"})):

@@ -22,9 +22,13 @@ def _rule(key, kind, why, test):
 
 
 # Checked just before "Network equipment", which every TP-Link device would match.
+# Deco and Archer routers, access points and switches answer the same question, so they are left out.
+TPLINK_NETWORK = re.compile(r"^(?:TP-?Link[ _-]*)?(?:Deco|Archer|Omada|TL-|AXE?\d|BE\d|XE?\d|[MR]\d|RE\d|EAP\d|ER\d|SG\d|GXE?\d|GE\d)", re.I)
 SMART_HOME = _rule("tplink-smart-home", "Kasa or Tapo smart home device", "Answers as a Kasa or Tapo device",
-                   lambda h, p: h.get("smartHome") or str(h.get("vendor") or "").upper().startswith("TP-LINK")
-                   and str(h.get("server") or "").startswith("SHIP"))
+                   lambda h, p: (h.get("smartHome") or str(h.get("vendor") or "").upper().startswith("TP-LINK")
+                                 and str(h.get("server") or "").startswith("SHIP"))
+                   and not TPLINK_NETWORK.search(str(h.get("model") or ""))
+                   and "tplinkdeco" not in str(h.get("cert") or "").lower())
 # Clues that are only used when no rule recognized a name. VAGUE ones come after the
 # rules marked "last", which know no more than who made a part inside the device.
 FALLBACK = (

@@ -321,7 +321,7 @@ class Scan:
                 if not smart["model"]:
                     loud = self._shout("tplink", ip)
                     smart = dict(smart, **loud, how="the network-wide question") if loud else smart
-                how.append("Kasa or Tapo: " + ("answered " + smart["how"] if smart["model"] else
+                how.append("TP-Link: " + ("answered " + smart["how"] if smart["model"] else
                                                "no answer" + (", port 9999 is closed" if smart["how"] else "")))
             smart = smart or {"name": "", "model": ""}
             if google:

@@ -469,9 +469,10 @@ function showDevice(h, naming = false) {
   const saveOnEnter = e => { if (e.key === "Enter" && !e.isComposing && (e.target === name || e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); } };
   name.onkeydown = note.onkeydown = saveOnEnter;
   // Fills in the box without saving, so the name can still be changed. Enter or the save button keeps it.
-  const announced = (h.announced || "").trim().slice(0, 100);
-  const use = announced && el("button", { title: "Fills in the name box. Nothing is saved yet.", onclick: () => { name.value = announced; use.hidden = true; name.focus(); } }, `Use announced name: ${announced}`);
-  if (use) name.oninput = () => { use.hidden = name.value.trim() === announced; }, name.oninput();
+  // A device that announces no name offers its hostname, without the network's part: iPad-125.local is iPad-125.
+  const announced = (h.announced || "").trim().slice(0, 100), offer = announced || (h.hostname || "").trim().split(".")[0];
+  const use = offer && el("button", { title: "Fills in the name box. Nothing is saved yet.", onclick: () => { name.value = offer; use.hidden = true; name.focus(); } }, `Use ${announced ? "announced name" : "hostname"}: ${offer}`);
+  if (use) name.oninput = () => { use.hidden = name.value.trim() === offer; }, name.oninput();
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && h.hostname + (h.nameSource ? ` (${h.nameSource})` : "")],
     ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],

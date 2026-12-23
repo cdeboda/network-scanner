@@ -1,6 +1,13 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.6.1  (2026-12-23)
+-------------------------
+- A device that announces no name offers its hostname instead, as "Use hostname"
+  under "My name".
+- TP-Link Deco and Archer devices are "Network equipment" again, not Kasa or Tapo
+  smart home devices. This also corrects scans you already saved.
+
 1.6.0  (2026-12-23)
 -------------------------
 - Drag a column heading to move the column, in scan results and on the Devices
