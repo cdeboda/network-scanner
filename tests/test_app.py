@@ -1,5 +1,5 @@
 """python3 -I tests/test_app.py   (no network access needed)"""
-import csv, http.server, io, json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import csv, http.server, io, json, os, re, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from unittest import mock
@@ -72,6 +72,19 @@ class Rules(unittest.TestCase):
         self.assertEqual(t(vendor="SHURE INCORPORATED"), "Shure audio equipment"); self.assertEqual(t(hostname="EBE20F89"), "Epson projector")
         self.assertEqual(t(user=[{"field": "vendor", "contains": "shure", "type": "Mic"}], vendor="SHURE"), "Mic")
         self.assertIn("computer", t(vendor="LCFC(Hefei) Electronics Technology co., ltd"))
+
+class BuiltIn(unittest.TestCase):
+    def test_listing(self):
+        raw = json.load(open(os.path.join(DEF, "device_rules.json"), encoding="utf-8"))["rules"]; rows = CLS.listing()
+        self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 7)
+        for r in raw:
+            for w in r["words"]: self.assertRegex(w + " x", re.compile(r["match"], re.I) if not r["match"].endswith("$") or w[:5] == "Epson" else ".")
+    def test_names(self):
+        t = lambda names, user=(), **k: CLS.device_type(host("1.1.1.1", **k), user, names)[0]
+        self.assertEqual(t({"crestron-av-equipment": "Crestron box"}, vendor="Crestron Electronics"), "Crestron box")
+        self.assertIn("AirMedia", t({"crestron-av-equipment": "Crestron box"}, vendor="Crestron Electronics", title="AirMedia"))
+        self.assertEqual(t({"printer": "P"}, ports=[9100]), "Printer"); self.assertEqual(t({"printer-port": "Q"}, ports=[9100]), "Q")
+        self.assertEqual(t({"crestron-av-equipment": "x"}, [{"field": "any", "contains": "crestron", "type": "Mine"}], vendor="Crestron"), "Mine")
 
 class Announce(unittest.TestCase):
     def serve(self, reply):
@@ -225,10 +238,22 @@ class Web(unittest.TestCase):
         self.assertIn("'=Loop", self.call("/api/export/%s/scan.csv" % sid)[1].decode("utf-8-sig"))
         for f in ("scan.xlsx", "scan.csv"): self.assertEqual(self.call("/api/export/%s/%s" % (sid, f))[0], 200)
         self.assertEqual(self.call("/api/compare/" + sid)[0], 400); self.assertEqual(json.loads(self.call("/api/state")[1])["scans"][0]["id"], sid)
+    def test_backup(self):
+        code, raw = self.call("/api/backup.zip"); self.assertEqual(code, 200); z = zipfile.ZipFile(io.BytesIO(raw)); names = z.namelist()
+        self.assertTrue({"data/settings.json", "data/devices.json", "data/profiles/general.json"} <= set(names)); self.assertTrue(all(x.startswith("data/") and ".." not in x for x in names))
+        self.assertEqual(z.read("data/settings.json"), open(os.path.join(self.data, "settings.json"), "rb").read()); self.assertEqual(self.call("/api/backup.zip", Host="evil.example")[0], 403)
+    def test_renamed_profile(self):
+        """Scans stay together by profile key, whatever the profile is called now."""
+        st = self.app.store
+        for i, name in (("20261201-000000-001", "Old name"), ("20261202-000000-001", "New name")):
+            st.save_scan(rec([host("10.7.0.5")], rng="10.7.0.0/24", id=i, profile=name, profileKey="k1"))
+        new = st.scan("20261202-000000-001"); self.assertEqual(st.previous(new)["id"], "20261201-000000-001"); self.assertTrue(self.app.newest_for(new))
+        self.assertIsNone(st.previous(dict(new, profileKey="k2"))); self.assertEqual({s["profileKey"] for s in st.scans() if s["range"] == new["range"]}, {"k1"})
     def test_look(self):
         page = lambda: self.call("/")[1].split(b">")[1]
         self.assertIn(b'data-choice="system"', page()); self.assertEqual(self.call("/api/settings", {"theme": "x"})[0], 400)
         self.assertEqual(self.call("/api/settings", {"theme": "dark"})[0], 200); self.assertIn(b'data-choice="dark"', page())
+        self.assertEqual(json.loads(self.call("/api/settings", {"typeNames": {"printer": "  My  printer ", "x": " "}})[1])["typeNames"], {"printer": "My printer"}); self.call("/api/settings", {"typeNames": {}})
         got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
         self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})
     def test_store(self):

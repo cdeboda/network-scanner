@@ -4,7 +4,7 @@ import io
 
 COLUMNS = (("ip", "IP"), ("myName", "My Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("hostname", "Hostname"),
            ("announced", "Announced Name"),
-           ("type", "Device Type"), ("model", "Model"), ("range", "Range"), ("web", "Web Page"),
+           ("type", "Device Type"), ("model", "Model"), ("range", "Static or DHCP"), ("web", "Web Page"),
            ("portNames", "Open Ports"), ("title", "Web Page Title"), ("server", "Web Server"),
            ("cert", "HTTPS Certificate"), ("banner", "Service Greeting"), ("netbios", "Windows Name"),
            ("note", "My Notes"), ("firstSeen", "First Seen"), ("lastSeen", "Last Seen"), ("foundBy", "Found By"), ("ttl", "TTL"), ("rtt", "Response (ms)"))
@@ -61,7 +61,7 @@ def scan_xlsx(record):
     book = Workbook()
     _sheet(book, "Devices", [label for _, label in COLUMNS],
            [[h.get(key) for key, _ in COLUMNS] for h in record["hosts"]], True)
-    about = [("Building", record.get("building")), ("Profile", record.get("profile")),
+    about = [("Location", record.get("building")), ("Profile", record.get("profile")),
              ("Addresses scanned", record["range"]), ("Started", record["started"].replace("T", " ")),
              ("Finished", record["finished"].replace("T", " ")), ("Devices found", len(record["hosts"])),
              ("Result", {"done": "Complete", "cancelled": "Stopped early"}.get(record["state"], "Ended with an error"))]

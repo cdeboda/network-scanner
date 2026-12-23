@@ -1,6 +1,27 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.2.0  (2026-12-23)
+-------------------------
+- See every built-in device rule under Settings, Built-in rules, with a search
+  box. Change what a rule calls a device, or go back to the original. Changes
+  apply to every profile and are kept when the app is updated.
+- "Make a rule" on a device turns something the scan found, such as its
+  hostname or page title, into a device rule. It shows which devices the rule
+  covers before you save it.
+- History shows which profile each scan belongs to.
+- Renaming a profile no longer breaks the comparison with its earlier scans.
+- Columns with nothing in them are hidden. Tick one under Columns to keep it.
+- Filter the scan results by device type, and History by profile.
+- The browser tab shows how far a scan is.
+- Settings, Backup saves all your data in one zip file.
+- "Range" in the scan results is now "Static or DHCP", and "Correct the
+  manufacturer" is now "Set maker by MAC".
+- "Building" is now called "Location", so it also fits a home or a single room.
+- Choose which profile to edit under Settings, Profile, without changing the
+  profile you scan with.
+- The app-only download includes the readme and changelog when they changed.
+
 1.1.0  (2026-12-23)
 -------------------------
 - Faster scans. On your own network the app asks for MAC addresses first,

@@ -84,9 +84,13 @@ $$("nav button").forEach(b => b.onclick = () => openTab(b.dataset.tab));
 const buildingOf = () => profile().buildings.find(b => "b:" + b.name === $("#building").value);
 const kind = () => $("input[name=kind]:checked")?.value || "custom";
 
-function fillProfile() {
-  $("#profile").replaceChildren(...Object.entries(S.profiles).map(([k, p]) => el("option", { value: k }, p.name)));
+const profileOptions = () => Object.entries(S.profiles).map(([k, p]) => el("option", { value: k }, p.name));
+function listProfiles() {
+  $("#profile").replaceChildren(...profileOptions());
   $("#profile").value = S.settings.activeProfile;
+}
+function fillProfile() {
+  listProfiles();
   const nets = S.adapters.map(a => el("option", { value: "n:" + a.network }, `This computer's network (${a.network})`));
   $("#building").replaceChildren(...profile().buildings.map(b => el("option", { value: "b:" + b.name }, b.name)),
     ...nets, el("option", { value: "custom" }, "Other addresses"));
@@ -130,10 +134,10 @@ function checkRange() {
       else {
         hint.classList.add("warn");
         parts.push(r.connected === "part" ? "This computer is on only part of this range. MAC addresses will be missing for the rest."
-          : "This computer is not on this network, so MAC addresses and manufacturers will be missing. Connect to the building's network to get them.");
+          : "This computer is not on this network, so MAC addresses and manufacturers will be missing. Connect to that network to get them.");
       }
       if (b && kind() === "custom" && b.block && text === b.block) parts.push("This whole block is taken from your old script and is not confirmed.");
-      if (b && !b.dhcp) parts.push("Add this building's DHCP range in Settings (the cog, top right) to scan it by name.");
+      if (b && !b.dhcp) parts.push("Add this location's DHCP range in Settings (the cog, top right) to scan it by name.");
       hint.textContent = parts.join(" ");
     } catch (e) { hint.classList.add("warn"); hint.textContent = e.message; }
   }, 250);
@@ -168,7 +172,7 @@ async function follow(id) {
   scan = { id, state: "running", hosts: new Map(), notes: [], meta: {}, previous: null };
   $("#start").disabled = true; $("#stop").disabled = false;
   $("#progress").hidden = $("#results").hidden = false; $("#start-here").hidden = true;
-  $("#gone").hidden = true; $("#search").value = ""; fillShow();
+  $("#gone").hidden = true; $("#search").value = $("#show-type").value = ""; fillShow();
   let since = 0, misses = 0;
   while (scan.id === id) {
     let r;
@@ -184,6 +188,7 @@ async function follow(id) {
       ? `${r.checked.toLocaleString()} of ${plural(r.total, "address", "addresses")} checked, ${plural(r.found, "device")} found`
       : `${plural(r.found, "device")} found, details read for ${r.described}`;
     $("#bar").value = r.progress;
+    document.title = `${Math.round(100 * r.progress)}% ${APP}`;
     if (r.hosts.length || r.removed.length || r.state !== "running") drawResults();
     if (r.state !== "running") {
       if (r.state === "error") say("The scan ended early: " + r.error, "error");
@@ -195,12 +200,15 @@ async function follow(id) {
     await new Promise(d => setTimeout(d, 600));
   }
   $("#start").disabled = false; $("#progress").hidden = true;
+  document.title = document.hidden ? "Scan finished \u00b7 " + APP : APP;
 }
+const APP = "Network Scanner";
+document.addEventListener("visibilitychange", () => { if (!document.hidden && scan?.state !== "running") document.title = APP; });
 async function openScan(id, quiet) {
   const r = await api("/api/scan/" + id);
   scan = { id, state: r.state, hosts: new Map(r.hosts.map(h => [h.ip, h])), notes: r.notes, meta: r, started: r.started, previous: r.previous };
   $("#results").hidden = false; $("#start-here").hidden = true;
-  if (!quiet) $("#search").value = "";
+  if (!quiet) $("#search").value = $("#show-type").value = "";
   fillShow(); drawResults();
 }
 
@@ -262,12 +270,16 @@ $$("[data-reset]").forEach(b => b.onclick = () => {
 const COLUMNS = [
   ["ip", "IP address", true], ["myName", "My name", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["hostname", "Hostname", true],
   ["announced", "Announced name", true],
-  ["type", "Device type", true], ["model", "Model", true], ["range", "Range", true], ["change", "Since last scan", true], ["web", "Web page", true],
+  ["type", "Device type", true], ["model", "Model", true], ["range", "Static or DHCP", true], ["change", "Since last scan", true], ["web", "Web page", true],
   ["portNames", "Open ports", false], ["title", "Page title", false], ["server", "Web server", false], ["cert", "Certificate", false],
   ["banner", "Service greeting", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
 ];
 const hidden = () => new Set(S.settings.hiddenColumns || COLUMNS.filter(c => !c[2]).map(c => c[0]));
 const changeOf = h => scan.previous?.changes[h.ip] || "";
+// A column with nothing in it stays out of the way, unless the user asked for it.
+const forced = () => new Set(S.settings.shownColumns || []);
+const hasData = key => key === "ip" || !!scan && [...scan.hosts.values()].some(h => valueOf(h, key) !== "" && valueOf(h, key) !== null);
+const isShown = key => !hidden().has(key) && (forced().has(key) || !scan || scan.state === "running" || hasData(key));
 const valueOf = (h, key) => key === "change" ? changeOf(h) : h[key] ?? "";
 
 function fillShow() {
@@ -275,16 +287,27 @@ function fillShow() {
     ["unknown", "Unknown manufacturer"], ["web", "Has a web page"]]
     .filter(([v]) => v !== "changed" || scan?.previous).map(([v, t]) => el("option", { value: v }, t)));
 }
-function drawColumns() {
-  const off = hidden();
-  $("#columns > div").replaceChildren(...COLUMNS.map(([key, label]) => el("label", { class: "check" },
-    el("input", { type: "checkbox", checked: !off.has(key), onchange: tryDo(async e => {
-      const next = hidden();
-      e.target.checked ? next.delete(key) : next.add(key);
-      S.settings = await api("/api/settings", { hiddenColumns: [...next] });
-      drawResults();
-    }) }), label)));
+function fillTypes(hosts) {
+  // Rebuilt only when the list of types changes, so an open dropdown is left alone.
+  const box = $("#show-type"), counts = new Map();
+  hosts.forEach(h => counts.set(h.type, (counts.get(h.type) || 0) + 1));
+  const rows = [...counts].sort((a, b) => a[0].localeCompare(b[0])), key = JSON.stringify(rows), chosen = box.value;
+  if (box.dataset.key === key || (scan.state === "running" && document.activeElement === box)) return;
+  box.dataset.key = key;
+  box.replaceChildren(el("option", { value: "" }, "All device types"), ...rows.map(([t, n]) => el("option", { value: "t:" + t }, `${t} (${n})`)));
+  box.value = counts.has(chosen.slice(2)) ? chosen : "";
 }
+function drawColumns() {
+  $("#columns > div").replaceChildren(...COLUMNS.map(([key, label]) => el("label", { class: "check" },
+    el("input", { type: "checkbox", checked: isShown(key), onchange: tryDo(async e => {
+      const off = hidden(), on = forced();
+      if (e.target.checked) { off.delete(key); if (!hasData(key)) on.add(key); }
+      else { off.add(key); on.delete(key); }
+      S.settings = await api("/api/settings", { hiddenColumns: [...off], shownColumns: [...on] });
+      drawResults();
+    }) }), label, hasData(key) ? null : el("span", { class: "muted" }, "(empty)"))));
+}
+$("#columns").ontoggle = () => { if ($("#columns").open) drawColumns(); };
 function drawResults() {
   const place = scan.meta.building || "Scan", hosts = [...scan.hosts.values()];
   $("#result-title").textContent = `${place}: ${plural(hosts.length, "device")}`;
@@ -295,15 +318,18 @@ function drawResults() {
   $("#to-compare").disabled = $("#export").inert = scan.state === "running";
   $$("#export a").forEach(a => a.href = `/api/export/${scan.id}/${a.dataset.export}`);
 
-  const off = hidden(), cols = COLUMNS.filter(c => !off.has(c[0]) && (c[0] !== "change" || scan.previous));
+  const cols = COLUMNS.filter(c => isShown(c[0]) && (c[0] !== "change" || scan.previous));
   $("#hosts thead").replaceChildren(el("tr", {}, cols.map(([key, label]) => el("th", {
     "aria-sort": sort.key === key ? (sort.dir > 0 ? "ascending" : "descending") : undefined },
     el("button", { onclick: () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; drawResults(); } },
       label + (sort.key === key ? (sort.dir > 0 ? " \u25B4" : " \u25BE") : ""))))));
 
   const words = $("#search").value.toLowerCase().split(/\s+/).filter(Boolean), show = $("#show").value;
+  fillTypes(hosts);
+  const type = $("#show-type").value;
   const rows = hosts.filter(h => {
     if ((show === "Static" || show === "DHCP") && h.range !== show) return false;
+    if (type && "t:" + h.type !== type) return false;
     if (show === "changed" && !changeOf(h)) return false;
     if (show === "unknown" && h.vendor && h.vendor !== "Unknown") return false;
     if (show === "web" && !h.web) return false;
@@ -337,7 +363,7 @@ function cell(h, key) {
   if (key === "type" && !h.complete && scan.state === "running") return el("td", { class: "muted" }, "Checking\u2026");
   return el("td", { class: ["mac", "ttl", "rtt"].includes(key) ? "num" : "long" }, String(v));
 }
-$("#search").oninput = $("#show").onchange = drawResults;
+$("#search").oninput = $("#show").onchange = $("#show-type").onchange = drawResults;
 $("#to-compare").onclick = () => { compareId = scan.id; openTab("compare"); };
 document.addEventListener("click", e => $$("details.menu[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest("a")) d.open = false; }));
 
@@ -347,7 +373,7 @@ function showDevice(h) {
   const name = el("input", { type: "text", value: h.myName || "", maxlength: 100 }), note = el("textarea", { maxlength: 2000 });
   note.value = h.note || "";
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && `${h.hostname} (${h.nameSource})`],
-    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Range", h.range], ["Since last scan", changeOf(h)],
+    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", changeOf(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
     ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
     ["Found by", h.foundBy], ["Response", h.rtt === null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem],
@@ -380,11 +406,65 @@ function showDevice(h) {
         if (!await ask("Forget this device?", `${h.myName || h.ip}: its name, notes and dates will be removed. It comes back if a scan finds it again.`, "Forget", "Keep it")) return;
         await api("/api/device/forget", { id: h.id }); await reload();
       }) }, "Forget"),
-      h.mac && el("button", { onclick: () => { box.close(); correct(h); } }, "Correct the manufacturer"),
+      scan?.state !== "running" && el("button", { onclick: () => { box.close(); makeRule(h, inScan && $("#tab-devices").hidden); } }, "Make a rule"),
+      h.mac && el("button", { onclick: () => { box.close(); correct(h); } }, "Set maker by MAC"),
       h.mac && el("button", { onclick: () => copy(h.mac, "the MAC address") }, "Copy MAC"),
       h.web && el("button", { onclick: () => window.open(h.web, "_blank", "noopener,noreferrer") }, "Open web page"),
       el("button", { class: "primary", onclick: () => box.close() }, "Close")));
   box.showModal();
+}
+// Turn something the scan found on one device into a rule for every device like it.
+function makeRule(h, inScan) {
+  const box = $("#ask"), found = ["model", "hostname", "announced", "title", "realm", "banner", "cert", "server", "maker", "vendor", "netbios", "services"]
+    .filter(f => String(h[f] || "").trim() && !(f === "vendor" && h.vendor === "Unknown"));
+  const key = inScan && S.profiles[scan.meta.profileKey] ? scan.meta.profileKey : S.settings.activeProfile;
+  box.oncancel = null;
+  if (!found.length) return void fill(box, el("h2", {}, "Nothing to make a rule from"),
+    el("p", {}, "The scan found no name, model or web page for this device." + (h.mac ? " Use \u201cSet maker by MAC\u201d to set its type by MAC address." : "")),
+    el("div", { class: "buttons" }, el("button", { class: "primary", onclick: () => box.close() }, "Close"))) || box.showModal();
+
+  const labels = Object.fromEntries(FIELDS), clip = f => String(h[f]).trim().slice(0, 100).trim();
+  const text = el("input", { type: "text", maxlength: 100, value: clip(found[0]) });
+  const type = el("input", { type: "text", maxlength: 100, placeholder: h.type });
+  const all = el("input", { type: "checkbox" }), preview = el("div", { class: "preview", role: "status" });
+  let field = found[0];
+  const everyone = inScan ? [...scan.hosts.values()] : known;
+  const matching = () => { const t = text.value.trim().toLowerCase(); return t ? everyone.filter(d => String(d[field] || "").toLowerCase().includes(t)) : []; };
+  const draw = () => {
+    const hits = matching(), here = hits.some(d => d.id === h.id && d.ip === h.ip);
+    fill(preview, !text.value.trim() ? el("p", { class: "muted" }, "Enter the text to look for.") : [
+      here ? null : el("div", { class: "note" }, "This text does not match the device you started from."),
+      el("p", {}, `${inScan ? "In this scan" : "On the Devices page"}, this rule covers ${plural(hits.length, "device")}${hits.length ? ":" : "."}`),
+      hits.length ? el("ul", {}, hits.slice(0, 50).map(d => el("li", {}, `${d.ip}${d.myName ? ` (${d.myName})` : ""}, now ${d.type}`))) : null,
+      hits.length > 50 ? el("p", { class: "muted" }, `And ${hits.length - 50} more.`) : null]);
+  };
+  text.oninput = draw;
+  fill(box, el("h2", {}, "Make a rule"),
+    el("p", { class: "muted" }, "Pick what identifies this kind of device. Shorten the text to cover similar devices."),
+    el("div", { class: "found", role: "radiogroup", "aria-label": "Look in" }, found.map(f => el("label", {},
+      el("input", { type: "radio", name: "rule-field", checked: f === field, onchange: () => { field = f; text.value = clip(f); draw(); } }),
+      el("span", { class: "muted" }, labels[f]), el("span", {}, h[f])))),
+    el("div", { class: "numbers" }, el("label", { class: "field" }, "Contains this text", text), el("label", { class: "field" }, "Then call it", type)),
+    preview,
+    el("label", { class: "check" }, all, `Add it to all profiles, not only ${S.profiles[key].name}`),
+    el("div", { class: "buttons" }, el("button", { onclick: () => box.close() }, "Cancel"), el("button", { class: "primary", onclick: tryIn(box, async () => {
+      const rule = { field, contains: text.value.trim(), type: type.value.trim() };
+      if (!rule.contains || !rule.type) throw new Error("Enter the text to look for and what to call the device.");
+      const keys = all.checked ? Object.keys(S.profiles) : [key];
+      const broken = keys.filter(k => S.profiles[k].problem);
+      if (broken.length) throw new Error(`The profile ${S.profiles[broken[0]].name} has a problem. Fix it in Settings first.`);
+      const same = r => r.field === rule.field && r.contains.toLowerCase() === rule.contains.toLowerCase();
+      for (const k of keys) {
+        const p = S.profiles[k];
+        // First in the list, so an older rule of yours does not hide the new one.
+        S.profiles = (await api("/api/profile/save", { key: k, profile: { ...p, rules: [rule, ...p.rules.filter(r => !same(r))] } })).profiles;
+      }
+      box.close();
+      if (scan && scan.state !== "running") await openScan(scan.id, true);
+      if (!$("#tab-devices").hidden) await showDevices();
+      say(`Saved the rule. You can change it under Settings, Profile.`);
+    }) }, "Save rule")));
+  draw(); box.showModal(); type.focus();
 }
 const tryIn = (box, work) => async (...args) => { try { await work(...args); } catch (e) { box.open ? alertIn(box, e.message) : say(e.message, "error"); } };
 function correct(h) {
@@ -393,7 +473,7 @@ function correct(h) {
   const prefix = el("input", { type: "text", value: macText(existing?.prefix || hex.slice(0, 6)) });
   const vendor = el("input", { type: "text", value: existing?.vendor || "" }), type = el("input", { type: "text", value: existing?.type || "" });
   box.oncancel = null;
-  box.replaceChildren(el("h2", {}, "Correct the manufacturer"),
+  box.replaceChildren(el("h2", {}, "Set maker by MAC"),
     el("p", {}, "Every device whose MAC address starts with this prefix will use your name, in this scan and all others."),
     el("div", { class: "numbers" }, el("label", { class: "field" }, "MAC starts with", prefix), el("label", { class: "field" }, "Manufacturer", vendor),
       el("label", { class: "field" }, "Device type (optional)", type)),
@@ -504,14 +584,24 @@ async function showCompare() {
 const lines = (...parts) => parts.filter(Boolean).map((p, i) => el("div", { class: i ? "muted" : "" }, p));
 
 /* ---------- history ---------- */
+const profileOf = s => S.profiles[s.profileKey]?.name || (s.profile ? `${s.profile} (deleted)` : "\u2014");
 async function showHistory() {
   S.scans = (await api("/api/state")).scans;
-  const box = $("#history");
+  drawHistory();
+}
+function drawHistory() {
+  const box = $("#history"), pick = $("#history-profile"), chosen = pick.value;
+  const names = new Map(S.scans.map(s => [s.profileKey || "", profileOf(s)]));
+  pick.replaceChildren(el("option", { value: "" }, "All profiles"), ...[...names].map(([k, n]) => el("option", { value: "p:" + k }, n)));
+  pick.value = names.has(chosen.slice(2)) && chosen ? chosen : "";
+  pick.hidden = names.size < 2;
+  const shown = S.scans.filter(s => !pick.value || "p:" + (s.profileKey || "") === pick.value);
   if (!S.scans.length) return box.replaceChildren(el("p", { class: "empty" }, "Finished scans are saved here."));
   box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
-    el("thead", {}, el("tr", {}, ["When", "Building", "Range", "Devices", "Result", ""].map(t => el("th", {}, t)))),
-    el("tbody", {}, S.scans.map(s => el("tr", {},
-      el("td", { class: "num" }, when(s.started), s.finished ? el("div", { class: "muted" }, took(s)) : null), el("td", {}, s.building || "\u2014"), el("td", { class: "long" }, s.range), el("td", { class: "num" }, s.found),
+    el("thead", {}, el("tr", {}, ["When", "Profile", "Location", "Range", "Devices", "Result", ""].map(t => el("th", {}, t)))),
+    el("tbody", {}, shown.map(s => el("tr", {},
+      el("td", { class: "num" }, when(s.started), s.finished ? el("div", { class: "muted" }, took(s)) : null),
+      el("td", { class: "long" }, profileOf(s)), el("td", {}, s.building || "\u2014"), el("td", { class: "long" }, s.range), el("td", { class: "num" }, s.found),
       el("td", {}, { done: "Complete", cancelled: "Stopped early", error: "Ended with an error" }[s.state] || s.state),
       el("td", { class: "num" }, el("button", { onclick: tryDo(async () => {
         if (scan?.state === "running") return say("Wait for the current scan to finish first.", "error");
@@ -521,6 +611,8 @@ async function showHistory() {
         await api("/api/scan/delete", { id: s.id }); showHistory();
       }) }, "Delete"))))))));
 }
+
+$("#history-profile").onchange = drawHistory;
 
 /* ---------- settings ---------- */
 function editor(columns, rows, addLabel) {
@@ -540,7 +632,8 @@ function editor(columns, rows, addLabel) {
     el("div", { class: "row" }, el("button", { type: "button", onclick: () => $("input,select", add()).focus() }, addLabel)));
   return { node, read: () => $$("tr", body).map(tr => Object.fromEntries($$("[data-k]", tr).map(i => [i.dataset.k, i.value]))) };
 }
-const FIELDS = [["any", "Anything"], ["vendor", "Manufacturer"], ["hostname", "Hostname"], ["title", "Page title"], ["server", "Web server"], ["cert", "Certificate"], ["banner", "Service greeting"], ["announced", "Announced name"], ["model", "Model"]];
+const FIELDS = [["any", "Anything"], ["vendor", "Manufacturer"], ["hostname", "Hostname"], ["title", "Page title"], ["server", "Web server"], ["cert", "Certificate"], ["banner", "Service greeting"], ["announced", "Announced name"], ["model", "Model"],
+  ["maker", "Reported maker"], ["realm", "Web login name"], ["netbios", "Windows name"], ["services", "Announced services"]];
 
 function previewVendors(plan) {
   const box = $("#ask"), total = plan.added.length + plan.renamed.length + plan.removed.length;
@@ -573,11 +666,11 @@ function previewVendors(plan) {
   box.showModal();
 }
 /* The popup. Each section is redrawn on its own, so saving one never drops edits made in another. */
-const SECTIONS = { profile: () => drawProfile(), vendors: () => drawVendors(), scan: () => drawScanSettings(), look: () => drawLook() };
+const SECTIONS = { profile: () => drawProfile(), rules: () => drawRules(), vendors: () => drawVendors(), scan: () => drawScanSettings(), look: () => drawLook(), data: () => drawData() };
 const saved = {};
 let section = "profile";
-const contents = name => JSON.stringify($$("input, select", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
-const unsaved = () => Object.keys(SECTIONS).filter(n => n !== "look" && contents(n) !== saved[n]);
+const contents = name => JSON.stringify($$("input:not([type=search]), select:not([data-pick])", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
+const unsaved = () => Object.keys(SECTIONS).filter(n => n in saved && contents(n) !== saved[n]);
 function markUnsaved() {
   const names = unsaved();
   $$("#settings-nav button").forEach(b => b.classList.toggle("unsaved", names.includes(b.dataset.set)));
@@ -592,6 +685,7 @@ function openSection(name) {
 }
 function openSettings() {
   $("#settings-message").hidden = true;
+  editing = S.settings.activeProfile;
   Object.values(SECTIONS).forEach(draw => draw());
   openSection(section);
   $("#settings").showModal();
@@ -621,33 +715,87 @@ function drawLook() {
       el("input", { type: "radio", name: "theme", value, checked: value === now, onchange: tryDo(async () => {
         applyTheme(value);
         S.settings = await api("/api/settings", { theme: value });
-      }) }), label))),
-    el("p", { class: "muted" }, `Network Scanner ${S.version}. Your profiles, settings and scans are in ${S.dataFolder}`));
+      }) }), label))));
 }
+function drawData() {
+  fill($("#set-data"), el("h2", {}, "Backup"),
+    el("p", {}, "Saves your profiles, rules, corrections, device names and notes, settings and scans in one zip file. Your Excel list is not included."),
+    el("div", { class: "row" }, el("a", { class: "button", href: "/api/backup.zip" }, "Back up my data")),
+    el("p", { class: "muted" }, "The file lists the devices on your networks, so keep it somewhere private."),
+    el("h3", {}, "Using a backup"),
+    el("p", {}, "Quit the app, then extract the zip into the Network Scanner folder and replace the files there. This works on another computer too."),
+    el("h3", {}, "About"), el("p", { class: "muted" }, `Network Scanner ${S.version}. Your data is in ${S.dataFolder}`));
+}
+let editing = "";  // the profile being edited, which need not be the one in use
 function drawProfile() {
-  const p = profile(), key = S.settings.activeProfile;
+  if (!S.profiles[editing]) editing = S.settings.activeProfile;
+  const key = editing, p = S.profiles[key] || profile(), inUse = key === S.settings.activeProfile;
+  const pick = el("select", { "data-pick": true, onchange: tryDo(async () => {
+    const next = pick.value;
+    pick.value = key;
+    if (contents("profile") !== saved.profile && !await ask("Discard unsaved changes?", `Your changes to ${p.name} are not saved.`, "Discard changes", "Keep editing")) return;
+    editing = next; drawProfile();
+  }) }, profileOptions());
+  pick.value = key;
   const name = el("input", { type: "text", value: p.name });
-  const buildings = editor([{ key: "name", label: "Building" }, { key: "static", label: "Static range", hint: "10.40.8.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
-    { key: "block", label: "Whole block (for Custom)" }, { key: "note", label: "Note" }], p.buildings, "Add building");
+  const buildings = editor([{ key: "name", label: "Location" }, { key: "static", label: "Static range", hint: "10.40.8.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
+    { key: "block", label: "Whole block (for Custom)" }, { key: "note", label: "Note" }], p.buildings, "Add location");
   const rules = editor([{ key: "field", label: "Look in", options: FIELDS }, { key: "contains", label: "For this text" }, { key: "type", label: "Then call it" }], p.rules, "Add device rule");
   const store = async (saveKey, profileName) => {
     const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: rules.read().filter(x => x.contains || x.type) } });
     S.profiles = r.profiles;
-    S.settings = await api("/api/settings", { activeProfile: r.key });
-    fillProfile(); drawProfile();
+    editing = r.key;
+    if (r.key === S.settings.activeProfile) fillProfile(); else listProfiles();
+    drawProfile();
   };
   fill($("#set-profile"), el("h2", {}, "Profile"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
-    el("p", { class: "muted" }, "A profile holds one site's buildings and address ranges. Ranges can be a network (10.40.8.0/24), a span (10.40.9.0-10.40.15.254), or several separated by commas."),
-    el("label", { class: "field", style: "max-width:340px" }, "Profile name", name), el("h3", {}, "Buildings"), buildings.node,
-    el("h3", {}, "Device rules"), el("p", { class: "muted" }, "Your rules are checked before the built-in ones."), rules.node,
+    el("p", { class: "muted" }, "A profile holds one site's locations and their address ranges. Ranges can be a network (10.40.8.0/24), a span (10.40.9.0-10.40.15.254), or several separated by commas."),
+    el("label", { class: "field", style: "max-width:340px;margin-bottom:12px" }, "Profile to edit", pick),
+    el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
+    el("label", { class: "field", style: "max-width:340px" }, "Profile name", name), el("h3", {}, "Locations"), buildings.node,
+    el("h3", {}, "Device rules"), el("p", { class: "muted" }, "Your rules are checked before the built-in ones, which are listed under Built-in rules."), rules.node,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => { await store(key, name.value); say("Saved the profile."); }) }, "Save profile"),
       el("button", { onclick: tryDo(async () => { await store("", name.value === p.name ? p.name + " copy" : name.value); say("Made a new profile. You are now editing it."); }) }, "Save as a new profile"),
       el("button", { class: "plain", onclick: tryDo(async () => {
-        if (!await ask("Delete this profile?", `${p.name} and its ${plural(p.buildings.length, "building")} will be removed. Saved scans are kept.`, "Delete", "Keep it")) return;
+        if (!await ask("Delete this profile?", `${p.name} and its ${plural(p.buildings.length, "location")} will be removed. Saved scans are kept.`, "Delete", "Keep it")) return;
         const r = await api("/api/profile/delete", { key });
-        S.profiles = r.profiles; S.settings = r.settings; fillProfile(); drawProfile(); say("Deleted the profile.");
+        S.profiles = r.profiles; S.settings = r.settings; inUse ? fillProfile() : listProfiles(); editing = S.settings.activeProfile; drawProfile(); say("Deleted the profile.");
       }) }, "Delete profile")));
   drawn("profile");
+}
+
+// The rules that come with the app. Only the name each one gives can be changed, so matching and order stay reliable.
+function drawRules() {
+  const names = S.settings.typeNames || {};
+  const rows = S.builtInRules.map((r, i) => {
+    const input = el("input", { type: "text", maxlength: 100, "data-rule": r.id, value: names[r.id] || r.type, "aria-label": `Device type for ${r.words[0]}` });
+    const back = el("button", { type: "button", class: "plain", onclick: () => { input.value = r.type; mark(); } }, "Use original");
+    const original = el("div", { class: "muted" }, "Original: " + r.type);
+    const mark = () => { back.hidden = original.hidden = !input.value.trim() || input.value.trim() === r.type; };
+    input.addEventListener("input", mark); mark();
+    const row = el("tr", {}, el("td", { class: "num" }, i + 1), el("td", { class: "long" }, r.words.join(", ")), el("td", { class: "long" }, r.where), el("td", {}, input, original), el("td", {}, back));
+    return { row, input, r };
+  });
+  const none = el("p", { class: "empty", hidden: true }, "No built-in rules match this search.");
+  const search = el("input", { type: "search", placeholder: "Search the built-in rules", "aria-label": "Search the built-in rules", oninput: () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    rows.forEach(({ row, input, r }) => { const text = [...r.words, r.where, r.type, input.value].join(" ").toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
+    none.hidden = rows.some(x => !x.row.hidden);
+  } });
+  fill($("#set-rules"), el("h2", {}, "Built-in rules"),
+    el("p", { class: "muted" }, "Checked from top to bottom, and the first match decides the device type. Change what a rule calls a device here. Your changes apply to every profile and are kept when the app is updated."),
+    el("p", { class: "muted" }, "To look for different text, add your own rule under Profile. Your own rules are checked first."),
+    el("div", { class: "toolbar" }, search, el("button", { class: "primary", onclick: tryDo(async () => {
+      const kept = Object.fromEntries(Object.entries(names).filter(([id]) => !S.builtInRules.some(r => r.id === id)));
+      for (const { input, r } of rows) { const name = input.value.trim(); if (name && name !== r.type) kept[r.id] = name; }
+      S.settings = await api("/api/settings", { typeNames: kept });
+      if (scan && scan.state !== "running") await openScan(scan.id, true);
+      const find = search.value; drawRules();
+      if (find) { const box = $("#set-rules [type=search]"); box.value = find; box.dispatchEvent(new Event("input")); }
+      say("Saved the device types.");
+    }) }, "Save device types")),
+    el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), el("tbody", {}, rows.map(x => x.row)))), none);
+  drawn("rules");
 }
 
 function drawVendors() {

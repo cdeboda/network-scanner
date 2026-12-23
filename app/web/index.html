@@ -29,7 +29,7 @@
 <main>
   <section id="tab-scan" role="tabpanel">
     <form id="scan-form" class="controls">
-      <label class="field">Building <select id="building"></select></label>
+      <label class="field">Location <select id="building"></select></label>
       <fieldset class="field"><legend>Addresses</legend>
         <div id="kinds" class="segments">
           <label><input type="radio" name="kind" value="static"><span>Static</span></label>
@@ -53,6 +53,7 @@
       <div class="toolbar">
         <input id="search" type="search" placeholder="Search these devices" aria-label="Search these devices">
         <select id="show" aria-label="Show"></select>
+        <select id="show-type" aria-label="Device type"></select>
         <details id="columns" class="menu"><summary>Columns</summary><div></div></details>
         <button class="plain" data-reset="hosts" hidden>Reset widths</button>
         <span class="spacer"></span>
@@ -64,7 +65,7 @@
       <p id="empty" class="empty" hidden></p>
       <details id="gone" class="card" hidden><summary></summary><ul></ul></details>
     </div>
-    <p id="start-here" class="empty">Choose a building and start a scan. Devices appear here as they are found.</p>
+    <p id="start-here" class="empty">Choose a location and start a scan. Devices appear here as they are found.</p>
   </section>
 
   <section id="tab-devices" role="tabpanel" hidden>
@@ -87,18 +88,19 @@
 
   <section id="tab-history" role="tabpanel" hidden>
     <h2>Saved scans</h2>
+    <div class="toolbar"><select id="history-profile" aria-label="Profile" hidden></select></div>
     <div id="history"></div>
   </section>
 </main>
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="settings-top"><h2 id="settings-title">Settings</h2><button id="close-settings" class="plain" aria-label="Close settings">✕</button></div>
   <div id="settings-nav">
-    <button data-set="profile">Profile</button><button data-set="vendors">Manufacturers</button>
-    <button data-set="scan">Scan settings</button><button data-set="look">Appearance</button>
+    <button data-set="profile">Profile</button><button data-set="rules">Built-in rules</button><button data-set="vendors">Manufacturers</button>
+    <button data-set="scan">Scan settings</button><button data-set="look">Appearance</button><button data-set="data">Backup</button>
   </div>
   <div id="settings-body">
     <div id="settings-message" role="status" hidden></div>
-    <div id="set-profile"></div><div id="set-vendors"></div><div id="set-scan"></div><div id="set-look"></div>
+    <div id="set-profile"></div><div id="set-rules"></div><div id="set-vendors"></div><div id="set-scan"></div><div id="set-look"></div><div id="set-data"></div>
   </div>
 </dialog>
 <dialog id="device"></dialog>

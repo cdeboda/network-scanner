@@ -17,40 +17,55 @@ def check_rule(rule):
     return {"field": field, "contains": text[:100], "type": kind[:100]}
 
 
+def _rule(key, kind, why, test):
+    return {"id": key, "type": kind, "why": why, "test": test}
+
+
+# Clues that are only used when no rule recognized a name.
+FALLBACK = (
+    _rule("answers-pjlink", "Projector or display", "Answers PJLink", lambda h, p: h.get("pjlink")),
+    _rule("printer-port", "Printer", "Printer port open", lambda h, p: p & {9100, 515}),
+    _rule("video-port", "Camera or video device", "Video streaming port open", lambda h, p: 554 in p),
+    _rule("windows-services", "Windows PC or file server", "Windows services answered",
+          lambda h, p: p & {3389, 445} or h.get("netbios")),
+    _rule("randomized-mac", "Phone, laptop or tablet (randomized MAC)", "Randomized MAC",
+          lambda h, p: str(h.get("vendor", "")).startswith("Private or randomized")),
+    _rule("web-port", "Device with a web page", "Web port open", lambda h, p: p & {80, 443, 8080, 8443}),
+    _rule("command-line-port", "Device with a command line", "SSH or Telnet port open", lambda h, p: p & {22, 23}),
+)
+
+
 class Classifier:
     def __init__(self, builtin):
-        self.rules = [(re.compile(r["match"], re.I), r["type"], r.get("brand", ""), r.get("fields"))
+        self.builtin = builtin["rules"]
+        self.rules = [(re.compile(r["match"], re.I), r["type"], r["id"], r.get("fields"))
                       for r in builtin["rules"]]
         self.brands = [(re.compile(b["match"], re.I), b["name"]) for b in builtin["brands"]]
 
-    def device_type(self, host, user_rules=()):
-        """Return (type, why)."""
+    def device_type(self, host, user_rules=(), names={}):
+        """Return (type, why). names holds the user's own type names for built-in rules, by rule id."""
         for rule in user_rules:
             fields = FIELDS if rule["field"] == "any" else (rule["field"],)
             if any(rule["contains"].lower() in str(host.get(f) or "").lower() for f in fields):
                 return rule["type"], "Your device rule"
         if host.get("typeOverride"):
             return host["typeOverride"], "Your manufacturer correction"
-        for pattern, kind, _brand, fields in self.rules:
+        for pattern, kind, key, fields in self.rules:
             for field in fields or FIELDS:
                 if pattern.search(str(host.get(field) or "")):
-                    return kind, "Matched the %s" % LABELS[field]
-        ports = set(host.get("ports") or ())
-        if host.get("pjlink"):
-            return "Projector or display", "Answers PJLink"
-        if 9100 in ports or 515 in ports:
-            return "Printer", "Printer port open"
-        if 554 in ports:
-            return "Camera or video device", "Video streaming port open"
-        if 3389 in ports or 445 in ports or host.get("netbios"):
-            return "Windows PC or file server", "Windows services answered"
-        if str(host.get("vendor", "")).startswith("Private or randomized"):
-            return "Phone, laptop or tablet (randomized MAC)", "Randomized MAC"
-        if ports & {80, 443, 8080, 8443}:
-            return "Device with a web page", "Web port open"
-        if ports & {22, 23}:
-            return "Device with a command line", "SSH or Telnet port open"
+                    return names.get(key) or kind, "Matched the %s" % LABELS[field]
+        for rule in FALLBACK:
+            if rule["test"](host, set(host.get("ports") or ())):
+                return names.get(rule["id"]) or rule["type"], rule["why"]
         return "Unknown", ""
+
+    def listing(self):
+        """The built-in rules in the order they are checked, for showing to the user."""
+        rows = [{"id": r["id"], "type": r["type"], "words": r["words"],
+                 "where": "Anything" if not r.get("fields") else ", ".join(LABELS[f] for f in r["fields"])}
+                for r in self.builtin]
+        return rows + [{"id": r["id"], "type": r["type"], "words": [r["why"]], "where": "Only when nothing above matches"}
+                       for r in FALLBACK]
 
     def brand(self, *texts):
         """Return a known AV brand named in the text, or ''."""

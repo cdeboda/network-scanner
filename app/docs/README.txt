@@ -18,15 +18,15 @@ on your computer, and other computers cannot open it.
 
 SCANNING
 --------
-1. Connect to the building's network. MAC addresses can only be read from the
+1. Connect to the network you want to scan. MAC addresses can only be read from the
    network you are connected to.
-2. Pick the building. The app starts on the building you are connected to when
+2. Pick the location. The app starts on the one you are connected to when
    it recognizes the network.
 3. Choose Static, DHCP, Both or Custom, then Start scan.
 
-DHCP stays greyed out until you enter that building's DHCP range in Settings
+DHCP stays greyed out until you enter that location's DHCP range in Settings
 (the cog at the top right).
-Until then, use Custom. For most buildings Custom starts with the whole block
+Until then, use Custom. For most locations Custom starts with the whole block
 from the old script, which has not been confirmed.
 
 "Static" and "DHCP" labels come from the ranges you entered. A scan cannot tell
@@ -42,6 +42,12 @@ Click a device for everything the scan learned about it. There you can give it
 your own name and notes, or choose "Check again" to rescan only that device. If
 it does not answer, its earlier details are kept. Scans are saved
 automatically, and each one is compared with the last scan of the same range.
+
+Columns with nothing in them are hidden. Tick one under Columns to keep it.
+
+"Make a rule" on a device uses something the scan found, such as the hostname
+or page title, to name every device like it. It lists the devices the rule
+covers before you save.
 
 
 ALL YOUR DEVICES
@@ -83,8 +89,12 @@ SETTINGS
 Open Settings with the cog at the top right. Each section has its own Save
 button, and the app asks before closing if something is not saved.
 
-Profiles       Buildings, ranges and your own device rules. Example Campus is
-               one profile. Add others for other sites.
+Profiles       Locations, ranges and your own device rules. Example Campus is
+               one profile. Add others for other sites. "Profile to edit" picks
+               which one you are changing, not which one you scan with.
+Built-in rules Every rule the app uses to name a device type, in the order they
+               are checked. You can change the name a rule gives. To look for
+               different text, add your own rule under Profile.
 Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
                would be added, renamed or removed, and which of your devices
                would change. Nothing changes until you choose Apply, and "Undo
@@ -94,6 +104,8 @@ Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
 Scan settings  Speed, waiting times and which ports to check. If scans miss
                devices on slow Wi-Fi, lower "Addresses checked at once".
 Appearance     Light, Dark or Use system setting.
+Backup         Saves everything in the data folder as one zip file. To use it,
+               quit the app and extract the zip into the Network Scanner folder.
 
 Drag a column edge to resize it, or double-click the edge to fit its contents.
 The widths are remembered. "Reset widths" puts them back.
@@ -116,8 +128,8 @@ UPDATING
 Most updates only need the app zip:
 1. Quit Network Scanner.
 2. Delete the "app" folder.
-3. Extract the new "app" folder into the same place.
-The readme and changelog update themselves the next time you start the app.
+3. Extract the zip into the same place. If it includes a new readme or
+   changelog, replace the old ones.
 
 Use the full zip to set up another computer.
 
@@ -127,5 +139,5 @@ IF SOMETHING GOES WRONG
 Windows shows a warning    Right-click the zip, choose Properties, tick
                            Unblock, then extract it again.
 The browser does not open  Go to the address shown in the black window.
-No MAC addresses           You are not on that building's network.
-Few or no devices          Check the building, then try a thorough scan.
+No MAC addresses           You are not connected to that network.
+Few or no devices          Check the location, then try a thorough scan.

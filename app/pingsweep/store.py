@@ -1,9 +1,11 @@
 """Everything kept in the data folder: settings, profiles, corrections, scans."""
+import io
 import json
 import os
 import re
 import shutil
 import threading
+import zipfile
 
 from .netutil import RangeError, norm_mac, parse_ranges
 from .rules import check_rule
@@ -96,6 +98,9 @@ class Store:
                     raise StoreError("That profile no longer exists.")
                 elif key == "theme" and value not in ("system", "light", "dark"):
                     raise StoreError("Choose Light, Dark or Use system setting.")
+                elif key == "typeNames":
+                    value = {str(k)[:80]: " ".join(str(v).split())[:100] for k, v in list(value.items())[:500]
+                             if str(v).strip()} if isinstance(value, dict) else {}
                 elif key == "columnWidths":
                     value = self.clean_widths(value)
                 settings[key] = value
@@ -109,6 +114,23 @@ class Store:
                                   if isinstance(w, (int, float))}
                 for table, columns in list(value.items())[:10] if isinstance(columns, dict)} \
             if isinstance(value, dict) else {}
+
+    def backup(self):
+        """Everything in the data folder as a zip that extracts over the app's own folder."""
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+            for folder, _, names in os.walk(self.data):
+                for name in sorted(names):
+                    path = os.path.join(folder, name)
+                    if name.endswith(".tmp"):
+                        continue
+                    try:
+                        with open(path, "rb") as handle:
+                            body = handle.read()
+                    except FileNotFoundError:
+                        continue  # deleted while the backup was being made
+                    target.writestr("data/" + os.path.relpath(path, self.data).replace(os.sep, "/"), body)
+        return out.getvalue()
 
     # --- profiles --------------------------------------------------------------
     def profiles(self):
@@ -133,7 +155,7 @@ class Store:
             if not any(clean.values()):
                 continue
             if not clean["name"]:
-                raise StoreError("Give every building a name.")
+                raise StoreError("Give every location a name.")
             for key, label in (("static", "static range"), ("dhcp", "DHCP range"), ("block", "whole block")):
                 try:
                     parse_ranges(clean[key])
@@ -142,7 +164,7 @@ class Store:
             buildings.append(clean)
         names = [b["name"].lower() for b in buildings]
         if len(set(names)) < len(names):
-            raise StoreError("Two buildings have the same name.")
+            raise StoreError("Two locations have the same name.")
         try:
             rules = [check_rule(r) for r in profile.get("rules") or []]
         except ValueError as error:
@@ -220,7 +242,7 @@ class Store:
             if name.endswith(".json"):
                 try:
                     r = read_json(os.path.join(self.scans_dir, name))
-                    found.append({k: r.get(k) for k in ("id", "profile", "building", "kind", "range",
+                    found.append({k: r.get(k) for k in ("id", "profile", "profileKey", "building", "kind", "range",
                                                         "state", "started", "finished", "thorough")}
                                  | {"found": len(r["hosts"])})
                 except (StoreError, KeyError, TypeError):
@@ -248,6 +270,6 @@ class Store:
         """The newest earlier finished scan that covered the same addresses."""
         for item in self.scans():
             if item["id"] < record["id"] and item["state"] == "done" and item["range"] == record["range"] \
-                    and item["profile"] == record["profile"]:
+                    and item["profileKey"] == record.get("profileKey"):
                 return self.scan(item["id"])
         return None

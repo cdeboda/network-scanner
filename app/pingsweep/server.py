@@ -41,10 +41,11 @@ class App:
     def identifier(self, profile_key):
         corrections = self.store.corrections()
         rules = self.store.profiles().get(profile_key, {}).get("rules", [])
+        names = self.store.settings()["typeNames"]
 
         def identify(host):
             host["vendor"], host["typeOverride"] = self.vendors.lookup(host["mac"], corrections)
-            host["type"], host["typeWhy"] = self.classifier.device_type(host, rules)
+            host["type"], host["typeWhy"] = self.classifier.device_type(host, rules, names)
             return self.devices.label(host, profile_key)
         return identify
 
@@ -97,7 +98,7 @@ class App:
 
     def newest_for(self, record):
         """True when no later scan covers the same addresses in the same profile."""
-        same = [s for s in self.store.scans() if s["range"] == record["range"] and s["profile"] == record["profile"]]
+        same = [s for s in self.store.scans() if s["range"] == record["range"] and s["profileKey"] == record.get("profileKey")]
         return bool(same) and same[0]["id"] == record["id"]
 
     def refresh(self, scan_id, ip):
@@ -212,7 +213,7 @@ class App:
     def state(self):
         live = self.live
         return {"version": self.version, "settings": self.store.settings(), "profiles": self.store.profiles(),
-                "corrections": self.store.corrections(), "vendors": self.vendors.info(),
+                "corrections": self.store.corrections(), "builtInRules": self.classifier.listing(), "vendors": self.vendors.info(),
                 "adapters": osnet.adapters(), "workbook": self.book_info(), "scans": self.store.scans(),
                 "live": live.id if live and live.state == "running" else "", "dataFolder": self.data_dir}
 
@@ -282,6 +283,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise StoreError("No scan is running.")
             since = query.get("since", "0")
             return self._send(app.live.snapshot(int(since) if since.isdigit() else 0))
+        if path == "/api/backup.zip":
+            return self._send(app.store.backup(), "application/zip",
+                              name=datetime.now().strftime("Network_Scanner_backup_%Y-%m-%d.zip"))
         if path == "/api/devices":
             return self._send(app.known_devices(query.get("profile", "")))
         if path == "/api/vendors/changes.csv":

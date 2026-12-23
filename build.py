@@ -1,4 +1,6 @@
-"""Build both release zips.  python3 build.py <python.nupkg> <output folder>
+"""Build both release zips.  python3 build.py <python.nupkg> <output folder> <last release's full zip>
+
+The app-only zip also gets README.txt and CHANGELOG.txt when they differ from the last release.
 
 python.nupkg is the official Windows Python package from
 https://www.nuget.org/packages/python (published by the Python Software Foundation).
@@ -18,7 +20,7 @@ def read(path):
     if path.endswith((".bat", ".txt")):  # Notepad and cmd expect Windows line endings
         data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
     return data
-def main(nupkg, out):
+def main(nupkg, out, last):
     version = open(os.path.join(HERE, "app", "VERSION")).read().strip()
     os.makedirs(out, exist_ok=True)
     full, small = (os.path.join(out, n % version) for n in ("Network-Scanner-%s-full.zip", "Network-Scanner-%s-app-only.zip"))
@@ -26,8 +28,12 @@ def main(nupkg, out):
         for path, name in app_files():
             s.writestr(name, read(path)); f.writestr("Network Scanner/" + name, read(path))
         f.writestr("Network Scanner/Network Scanner.bat", read(os.path.join(HERE, "Network Scanner.bat")))
-        for name in ("README.txt", "CHANGELOG.txt"):
-            f.writestr("Network Scanner/" + name, read(os.path.join(HERE, "app", "docs", name)))
+        with zipfile.ZipFile(last) as before:
+            for name in ("README.txt", "CHANGELOG.txt"):
+                text = read(os.path.join(HERE, "app", "docs", name))
+                f.writestr("Network Scanner/" + name, text)
+                if text != before.read("Network Scanner/" + name):
+                    s.writestr(name, text)
         f.writestr(zipfile.ZipInfo("Network Scanner/data/"), b"")
         with zipfile.ZipFile(nupkg) as package:
             for info in package.infolist():
@@ -37,4 +43,4 @@ def main(nupkg, out):
                         f.writestr("Network Scanner/python/" + name, package.read(info))
     for path in (full, small):
         print(path, "%.1f MB" % (os.path.getsize(path) / 1e6))
-main(*sys.argv[1:3])
+main(*sys.argv[1:4])
