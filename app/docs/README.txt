@@ -24,8 +24,8 @@ SCANNING
    it recognizes the network.
 3. Choose Static, DHCP, Both or Custom, then Start scan.
 
-DHCP stays greyed out until you enter that location's DHCP range in Settings
-(the cog at the top right).
+A choice stays greyed out until that location has the range it needs. The link
+beside the choices, such as "Add DHCP range", opens Settings at the right box.
 Until then, use Custom. For most locations Custom starts with the whole block
 from the old script, which has not been confirmed.
 
@@ -57,8 +57,8 @@ covers before you save.
 ALL YOUR DEVICES
 ----------------
 "Devices" lists every device seen with the current profile, when it was first
-and last seen, and your names and notes. Sort by "Last seen, oldest first" to
-find devices that have gone quiet.
+and last seen, and your names and notes. Click a column heading to sort by it.
+Sort by "Last seen, oldest first" to find devices that have gone quiet.
 
 Names and notes follow a device by its MAC address, even when its IP changes.
 When the MAC cannot be read (another network), they stay with the IP address.

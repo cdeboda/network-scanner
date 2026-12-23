@@ -61,6 +61,7 @@ function ago(iso) {
   const days = Math.round((day(new Date()) - day(new Date(iso))) / 864e5);
   return days <= 0 ? "Today, " + new Date(iso).toLocaleTimeString([], { timeStyle: "short" }) : days === 1 ? "Yesterday" : days < 60 ? `${days} days ago` : when(iso).split(",").slice(0, 2).join(",");
 }
+const whenShort = iso => ago(iso).startsWith("Today") ? ago(iso) : when(iso);
 const took = s => { const n = Math.max(1, Math.round((new Date(s.finished) - new Date(s.started)) / 1000)); return n < 90 ? `took ${n} second${n === 1 ? "" : "s"}` : `took ${Math.floor(n / 60)} min ${n % 60} s`; };
 const plural = (n, one, many = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const profile = () => S.profiles[S.settings.activeProfile] || Object.values(S.profiles)[0];
@@ -89,14 +90,16 @@ function listProfiles() {
   $("#profile").replaceChildren(...profileOptions());
   $("#profile").value = S.settings.activeProfile;
 }
-function fillProfile() {
+function fillProfile(keepLocation = false) {
+  const chosen = $("#building").value;
   listProfiles();
   const nets = S.adapters.map(a => el("option", { value: "n:" + a.network }, `This computer's network (${a.network})`));
   $("#building").replaceChildren(...profile().buildings.map(b => el("option", { value: "b:" + b.name }, b.name)),
     ...nets, el("option", { value: "custom" }, "Other addresses"));
   // Start on the building this computer is plugged into, when the profile knows it.
   const here = profile().buildings.find(b => S.adapters.some(a => overlaps(b.static, a) || overlaps(b.dhcp, a)));
-  if (here) $("#building").value = "b:" + here.name;
+  if (keepLocation && $$("#building option").some(o => o.value === chosen)) $("#building").value = chosen;
+  else if (here) $("#building").value = "b:" + here.name;
   else if (!profile().buildings.length && nets.length) $("#building").value = nets[0].value;
   pickBuilding();
 }
@@ -110,6 +113,8 @@ function pickBuilding() {
   const b = buildingOf();
   const allow = { static: !!b?.static, dhcp: !!b?.dhcp, both: !!(b?.static && b?.dhcp), custom: true };
   $$("input[name=kind]").forEach(i => i.disabled = !allow[i.value]);
+  $("#add-range").hidden = !b || allow.both;
+  if (b) $("#add-range").textContent = !b.static && !b.dhcp ? "Add ranges" : b.static ? "Add DHCP range" : "Add static range";
   $(`input[name=kind][value=${allow.static ? "static" : allow.dhcp ? "dhcp" : "custom"}]`).checked = true;
   pickKind();
 }
@@ -123,24 +128,20 @@ let checkTimer;
 function checkRange() {
   clearTimeout(checkTimer);
   checkTimer = setTimeout(async () => {
-    const hint = $("#hint"), text = $("#range").value.trim(), b = buildingOf();
-    hint.className = "hint wide";
-    if (!text) { hint.textContent = "Type a network such as 10.40.8.0/24, or a range such as 10.40.8.10-10.40.8.254."; return; }
+    const text = $("#range").value.trim(), b = buildingOf();
+    const show = (info, warning = "") => { $("#hint").textContent = info; $("#hint-warn").textContent = warning; };
+    if (!text) return show("Type a network such as 10.40.8.0/24, or a range such as 10.40.8.10-10.40.8.254.");
     try {
       const r = await api("/api/check?range=" + encodeURIComponent(text) + "&profile=" + encodeURIComponent(S.settings.activeProfile));
       if (text !== $("#range").value.trim()) return;
-      const parts = [plural(r.total, "address", "addresses") + "."];
-      if (r.skipped) parts.push(`${r.skipped.toLocaleString()} more on your skip list will not be contacted.`);
-      if (r.connected === "yes") parts.push(`This computer is on this network (${r.adapterIp}), so MAC addresses are available.`);
-      else {
-        hint.classList.add("warn");
-        parts.push(r.connected === "part" ? "This computer is on only part of this range. MAC addresses will be missing for the rest."
-          : "This computer is not on this network, so MAC addresses and manufacturers will be missing. Connect to that network to get them.");
-      }
-      if (b && kind() === "custom" && b.block && text === b.block) parts.push("This whole block is taken from your old script and is not confirmed.");
-      if (b && !b.dhcp) parts.push("Add this location's DHCP range in Settings (the cog, top right) to scan it by name.");
-      hint.textContent = parts.join(" ");
-    } catch (e) { hint.classList.add("warn"); hint.textContent = e.message; }
+      const info = [plural(r.total, "address", "addresses") + " to scan."], warnings = [];
+      if (r.skipped) info.push(`${r.skipped.toLocaleString()} more on your skip list will not be contacted.`);
+      if (r.connected === "yes") info.push(`This computer is on this network (${r.adapterIp}), so MAC addresses are available.`);
+      else warnings.push(r.connected === "part" ? "This computer is on only part of this range. MAC addresses will be missing for the rest."
+        : "This computer is not on this network, so MAC addresses and manufacturers will be missing. Connect to that network to get them.");
+      if (b && kind() === "custom" && b.block && text === b.block) warnings.push("This whole block is taken from your old script and is not confirmed.");
+      show(info.join(" "), warnings.join(" "));
+    } catch (e) { show("", e.message); }
   }, 250);
 }
 $("#building").onchange = pickBuilding;
@@ -314,8 +315,13 @@ function drawResults() {
   const place = scan.meta.building || "Scan", hosts = [...scan.hosts.values()];
   $("#result-title").textContent = `${place}: ${plural(hosts.length, "device")}`;
   const state = { done: "", running: "Scanning now", cancelled: "Stopped early", error: "Ended with an error" }[scan.state];
-  $("#result-sub").textContent = [scan.meta.range, when(scan.started), state, scan.meta.finished && took(scan.meta),
-    scan.previous && `compared with ${when(scan.previous.started)}`].filter(Boolean).join("  \u00b7  ");
+  $("#result-state").textContent = state;
+  $("#result-state").hidden = !state;
+  $("#result-state").className = scan.state === "running" ? "tag info" : "tag warn-tag";
+  $("#result-sub").replaceChildren(...[["Range", scan.meta.range],
+    ["Scanned", [whenShort(scan.started), scan.meta.finished && took(scan.meta)].filter(Boolean).join(", ")],
+    ["Compared with", scan.previous && whenShort(scan.previous.started)]]
+    .filter(([, text]) => text).flatMap(([label, text]) => [el("dt", {}, label), el("dd", {}, text)]));
   $("#notes").replaceChildren(...scan.notes.map(n => el("div", { class: "note" }, n)));
   $("#to-compare").disabled = $("#export").inert = scan.state === "running";
   $$("#export a").forEach(a => a.href = `/api/export/${scan.id}/${a.dataset.export}`);
@@ -370,10 +376,21 @@ $("#to-compare").onclick = () => { compareId = scan.id; openTab("compare"); };
 document.addEventListener("click", e => $$("details.menu[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest("a")) d.open = false; }));
 
 /* ---------- one device ---------- */
-function showDevice(h) {
+function showDevice(h, naming = false) {
   const box = $("#device");
   const name = el("input", { type: "text", value: h.myName || "", maxlength: 100 }), note = el("textarea", { maxlength: 2000 });
   note.value = h.note || "";
+  const save = el("button", { onclick: tryIn(box, async () => {
+    if (save.disabled) return;
+    save.disabled = true;  // holding Enter must not save twice
+    try {
+      await api("/api/device", { id: h.id, name: name.value, note: note.value });
+      box.close(); await reload(); say("Saved.");
+    } finally { save.disabled = false; }
+  }) }, "Save name and notes");
+  // Enter saves from the name box. In the notes it starts a new line, so there it takes Ctrl+Enter.
+  const saveOnEnter = e => { if (e.key === "Enter" && !e.isComposing && (e.target === name || e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); } };
+  name.onkeydown = note.onkeydown = saveOnEnter;
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && `${h.hostname} (${h.nameSource})`],
     ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
@@ -388,10 +405,7 @@ function showDevice(h) {
   fill(box, el("h2", {}, h.myName ? `${h.myName} (${h.ip})` : h.ip),
     h.id && el("div", { class: "numbers" }, el("label", { class: "field" }, "My name", name)),
     h.id && el("label", { class: "field", style: "margin-top:8px" }, "My notes", note),
-    h.id && el("div", { class: "row" }, el("button", { onclick: tryIn(box, async () => {
-      await api("/api/device", { id: h.id, name: name.value, note: note.value });
-      box.close(); await reload(); say("Saved.");
-    }) }, "Save name and notes"), !h.mac && el("span", { class: "muted" }, "No MAC address, so these stay with this IP address in this profile.")),
+    h.id && el("div", { class: "row" }, save, !h.mac && el("span", { class: "muted" }, "No MAC address, so these stay with this IP address in this profile.")),
     el("dl", {}, facts.filter(f => f[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     el("div", { class: "buttons" },
       inScan && scan.meta.newest && el("button", { onclick: tryIn(box, async e => {
@@ -414,6 +428,7 @@ function showDevice(h) {
       h.web && el("button", { onclick: () => window.open(h.web, "_blank", "noopener,noreferrer") }, "Open web page"),
       el("button", { class: "primary", onclick: () => box.close() }, "Close")));
   box.showModal();
+  if (naming) name.focus();
 }
 // Turn something the scan found on one device into a rule for every device like it.
 function makeRule(h, inScan) {
@@ -497,35 +512,52 @@ function alertIn(box, text) {
 }
 
 /* ---------- all devices ---------- */
-let known = [];
+let known = [], knownSort = { key: "lastSeen", dir: -1 };
+const KNOWN = [["myName", "My name"], ["ip", "IP address"], ["mac", "MAC address"], ["device", "Device"], ["lastSeen", "Last seen"], ["firstSeen", "First seen"], ["note", "My notes"]];
+function sortKnown(key, dir) {
+  knownSort = { key, dir };
+  const order = $("#devices-order");
+  order.value = `${key}:${dir}`;
+  if (order.selectedIndex < 0) order.value = "";
+  drawDevices();
+}
 async function showDevices() {
   known = await api("/api/devices?profile=" + encodeURIComponent(S.settings.activeProfile));
   drawDevices();
 }
 function drawDevices() {
-  const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), order = $("#devices-order").value;
+  const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), { key, dir } = knownSort;
   const rows = known.filter(d => {
     const text = [d.myName, d.note, ...d.ips, d.mac, d.vendor, d.hostname, d.announced, d.model, d.type].join(" ").toLowerCase();
     return words.every(w => text.includes(w));
   });
-  const byIp = (a, b) => ipNumber(a.ip) - ipNumber(b.ip), text = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  rows.sort({ last: (a, b) => text(b.lastSeen, a.lastSeen) || byIp(a, b), missing: (a, b) => text(a.lastSeen, b.lastSeen) || byIp(a, b),
-    new: (a, b) => text(b.firstSeen, a.firstSeen) || byIp(a, b), ip: byIp,
-    name: (a, b) => !a.myName - !b.myName || a.myName.localeCompare(b.myName) || byIp(a, b) }[order]);
+  const byIp = (a, b) => ipNumber(a.ip) - ipNumber(b.ip);
+  const value = d => (key === "device" ? d.announced || d.hostname || d.model || d.type || d.vendor : d[key]) || "";
+  rows.sort((a, b) => {
+    if (key === "ip") return byIp(a, b) * dir;
+    const x = value(a), y = value(b);
+    if (!x !== !y) return x ? -1 : 1;  // blanks last, either way
+    return x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" }) * dir || byIp(a, b);
+  });
   $("#devices-title").textContent = `${profile().name}: ${plural(known.length, "device")}`;
   const box = $("#devices-body");
   if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, known.length ? "No devices match this search." : "Run a scan with this profile and its devices will be listed here."));
   box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
-    el("thead", {}, el("tr", {}, ["My name", "IP address", "MAC address", "Device", "Last seen", "First seen", "My notes"].map(t => el("th", {}, t)))),
+    el("thead", {}, el("tr", {}, KNOWN.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },
+      el("button", { onclick: () => {
+        sortKnown(k, key === k ? -dir : k.endsWith("Seen") ? -1 : 1);  // dates start with the newest
+        $$("thead button", box)[KNOWN.findIndex(c => c[0] === k)]?.focus();
+      } }, label + (key === k ? (dir > 0 ? " \u25B4" : " \u25BE") : "")))))),
     el("tbody", {}, rows.map(d => el("tr", { class: "click", onclick: e => { if (!e.target.closest("button")) showDevice(d); } },
-      el("td", { class: "long" }, el("button", { class: "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d) }, d.myName || "Add a name")),
+      el("td", { class: "long" }, el("button", { class: d.myName ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d, !d.myName) }, d.myName || "Add a name")),
       el("td", { class: "num" }, lines(...d.ips)), el("td", { class: "num" }, d.mac || "Not available"),
       el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor)),
       el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
       el("td", { class: "long" }, d.note)))))));
-  sizable($("table", box), "devices", ["myName", "ip", "mac", "device", "lastSeen", "firstSeen", "note"]);
+  sizable($("table", box), "devices", KNOWN.map(c => c[0]));
 }
-$("#devices-search").oninput = $("#devices-order").onchange = drawDevices;
+$("#devices-search").oninput = drawDevices;
+$("#devices-order").onchange = e => { const [key, dir] = e.target.value.split(":"); sortKnown(key, +dir); };
 
 /* ---------- compare ---------- */
 const TONE = { new: "warn-tag", open: "warn-tag", different: "bad", moved: "bad", online: "info", fill: "info", ok: "good", notseen: "bad", unconfirmed: "", reserved: "" };
@@ -703,6 +735,12 @@ const closeSettings = tryDo(async () => {
   if (tab !== "scan") openTab(tab);  // show what the new settings changed
 });
 $("#open-settings").onclick = openSettings;
+$("#add-range").onclick = () => {  // straight to this location's first empty range box
+  const { name, static: known } = buildingOf();
+  openSettings(); openSection("profile");
+  const row = $$("#set-profile tr").find(tr => $("[data-k=name]", tr)?.value === name);
+  if (row) $(known ? "[data-k=dhcp]" : "[data-k=static]", row).focus();
+};
 $("#close-settings").onclick = closeSettings;
 $$("#settings-nav button").forEach(b => b.onclick = () => openSection(b.dataset.set));
 $("#settings").addEventListener("input", markUnsaved);
@@ -748,7 +786,7 @@ function drawProfile() {
     const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: rules.read().filter(x => x.contains || x.type), skip: skip.value } });
     S.profiles = r.profiles;
     editing = r.key;
-    if (r.key === S.settings.activeProfile) fillProfile(); else listProfiles();
+    if (r.key === S.settings.activeProfile) fillProfile(true); else listProfiles();
     drawProfile();
   };
   fill($("#set-profile"), el("h2", {}, "Profile"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,

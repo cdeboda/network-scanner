@@ -148,3 +148,15 @@ button.help { width: 18px; height: 18px; min-height: 0; padding: 0; border-radiu
 .tip { position: fixed; pointer-events: none; z-index: 5; width: max-content; max-width: min(340px, 90vw); padding: 9px 12px; border-radius: 6px; font-size: 14px; line-height: 1.45;
   background: var(--card); color: var(--text); border: 1px solid var(--line); box-shadow: 0 6px 20px #0004; }
 .tip[hidden] { display: none; }
+
+/* scan form: location, then addresses and range, then the note, then the button */
+.location { max-width: 420px; }
+.kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#hint, #hint-warn { margin: 0; max-width: none; }
+#hint:empty, #hint-warn:empty { display: none; }
+#hint-warn:not(:empty) { margin-top: 4px; }
+
+/* what a scan covered, under its title */
+#results .title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.facts { grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 2px 0 12px; }
+button.named { color: var(--text); }

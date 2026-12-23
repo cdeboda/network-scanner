@@ -29,17 +29,17 @@
 <main>
   <section id="tab-scan" role="tabpanel">
     <form id="scan-form" class="controls">
-      <label class="field">Location <select id="building"></select></label>
+      <div class="wide"><label class="field location">Location <select id="building"></select></label></div>
       <fieldset class="field"><legend>Addresses</legend>
-        <div id="kinds" class="segments">
+        <div class="kinds"><div id="kinds" class="segments">
           <label><input type="radio" name="kind" value="static"><span>Static</span></label>
           <label><input type="radio" name="kind" value="dhcp"><span>DHCP</span></label>
           <label><input type="radio" name="kind" value="both"><span>Both</span></label>
           <label><input type="radio" name="kind" value="custom"><span>Custom</span></label>
-        </div>
+        </div><button type="button" id="add-range" class="plain" hidden></button></div>
       </fieldset>
       <label class="field grow">Range to scan <input id="range" autocomplete="off" spellcheck="false" placeholder="10.40.8.0/24 or 10.40.8.10-10.40.8.254"></label>
-      <p id="hint" class="hint wide"></p>
+      <div class="wide" role="status"><p id="hint" class="hint"></p><p id="hint-warn" class="hint warn"></p></div>
       <div class="wide"><button id="start" class="primary">Start scan</button></div>
     </form>
     <div id="progress" hidden>
@@ -47,7 +47,8 @@
       <progress id="bar" max="1" value="0"></progress>
     </div>
     <div id="results" hidden>
-      <div class="title"><h2 id="result-title"></h2><p id="result-sub" class="muted"></p></div>
+      <div class="title"><h2 id="result-title"></h2><span id="result-state" class="tag" hidden></span></div>
+      <dl id="result-sub" class="facts"></dl>
       <div id="notes"></div>
       <div class="toolbar">
         <input id="search" type="search" placeholder="Search these devices" aria-label="Search these devices">
@@ -72,8 +73,9 @@
     <div class="toolbar">
       <input id="devices-search" type="search" placeholder="Search names, notes and details" aria-label="Search all devices">
       <select id="devices-order" aria-label="Order">
-        <option value="last">Last seen, newest first</option><option value="missing">Last seen, oldest first</option>
-        <option value="new">First seen, newest first</option><option value="ip">IP address</option><option value="name">My name</option>
+        <option value="lastSeen:-1">Last seen, newest first</option><option value="lastSeen:1">Last seen, oldest first</option>
+        <option value="firstSeen:-1">First seen, newest first</option><option value="ip:1">IP address</option><option value="myName:1">My name</option>
+        <option value="" hidden>Sorted by column</option>
       </select>
       <button class="plain" data-reset="devices" hidden>Reset widths</button>
     </div>

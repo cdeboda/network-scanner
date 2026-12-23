@@ -1,6 +1,23 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.4.1  (2026-12-23)
+-------------------------
+- Clearer layout for starting a scan: location first, then addresses and range,
+  then a note on what will be scanned, then "Start scan". Warnings have their
+  own line.
+- When a location has no DHCP range, no static range or neither, a link beside
+  the address choices opens Settings at the right box.
+- The range, time and comparison under a scan's title are on separate lines, and
+  "Scanning now" or "Stopped early" is beside the title.
+- Click a column heading on the Devices page to sort by it. Click again to reverse
+  the order.
+- On the Devices page, names you have given are in the normal text color, so they
+  stand out from "Add a name".
+- Press Enter to save a device's name, or Ctrl+Enter from its notes. "Add a name"
+  puts the cursor in the name box.
+- Saving a profile no longer changes the location you had chosen.
+
 1.4.0  (2026-12-23)
 -------------------------
 - Addresses to skip: each profile can list addresses or ranges that a scan
