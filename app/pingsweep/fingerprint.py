@@ -259,8 +259,8 @@ def tplink(ip, timeout, ports=(9999, 20002)):
     Both questions only read. Older devices answer the first with much more, including where the
     home is, so everything but the model and name is dropped here.
     """
-    result = {"name": "", "model": ""}
-    questions = (_tplink_scramble(b'{"system":{"get_sysinfo":{}}}'), _tplink_question())
+    result = {"name": "", "model": "", "how": ""}
+    questions = _tplink_questions()
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             start = time.monotonic()
@@ -282,14 +282,133 @@ def tplink(ip, timeout, ports=(9999, 20002)):
                 if sender[0] != ip or sender[1] not in ports:
                     continue
                 name, model = _tplink_answer(data, sender[1] == ports[0])
-                result["name"], result["model"] = result["name"] or name, result["model"] or model
+                result["name"], result["model"] = result["name"] or name, model if name and model else result["model"] or model
                 if model:
+                    result["how"] = result["how"] or "on port %d" % sender[1]
                     if name:
                         break
                     sends, deadline = [], min(deadline, time.monotonic() + 0.3)  # the other may know the name
     except OSError:
         pass
+    if not result["model"]:
+        result["name"], result["model"], result["how"] = _tplink_tcp(ip, ports[0], timeout / 2)
     return result
+
+
+def _tplink_questions():
+    return _tplink_scramble(b'{"system":{"get_sysinfo":{}}}'), _tplink_question()
+
+
+def _tplink_tcp(ip, port, timeout):
+    """The same question as port 9999 above, over TCP. Returns (name, model, what happened)."""
+    ask, data = _tplink_questions()[0], b""
+    try:
+        with socket.create_connection((ip, port), timeout=timeout) as sock:
+            sock.sendall(struct.pack(">I", len(ask)) + ask)
+            deadline = time.monotonic() + timeout
+            while len(data) < 4 or len(data) < 4 + min(65536, struct.unpack(">I", data[:4])[0]):
+                sock.settimeout(max(0.01, deadline - time.monotonic()))
+                part = sock.recv(8192)
+                if not part:
+                    break
+                data += part
+    except ConnectionRefusedError:
+        return "", "", "refused"
+    except OSError:
+        if not data:
+            return "", "", ""
+    name, model = _tplink_answer(data[4:], True)
+    return name, model, "on port %d" % port if model else ""
+
+
+def shout(nic, kind, seconds):
+    """Ask a whole local network at once and return {ip: answer}, for devices that ignore a direct question.
+
+    kind "names" asks for Bonjour names, and "tplink" asks Kasa and Tapo devices.
+    """
+    heard = {}
+    everyone = socket.inet_ntoa(struct.pack(">I", nic["last"]))
+    if kind == "names":
+        letters = [(("224.0.0.251", 5353), _names_question(NAMED_SERVICES))]
+    else:
+        letters = [((to, port), q) for to in {everyone, "255.255.255.255"}
+                   for port, q in zip((9999, 20002), _tplink_questions())]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind((nic["ip"], 0))
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(nic["ip"]))
+            start = time.monotonic()
+            sends = [start, start + seconds * 0.3, start + seconds * 0.6]
+            while (now := time.monotonic()) < start + seconds:
+                if sends and now >= sends[0]:
+                    sends.pop(0)
+                    for to, question in letters:
+                        try:
+                            sock.sendto(question, to)
+                        except OSError:
+                            pass
+                sock.settimeout(max(0.01, (sends[0] if sends else start + seconds) - time.monotonic()))
+                try:
+                    data, (ip, port) = sock.recvfrom(9000)
+                except (TimeoutError, ConnectionResetError):
+                    continue
+                if kind == "names":
+                    answer, names = heard.setdefault(ip, ({"host": "", "name": "", "services": "", "model": ""}, {}))
+                    try:
+                        _read_announcement(data, None, names, answer)
+                    except (IndexError, ValueError, struct.error):
+                        pass
+                else:
+                    name, model = _tplink_answer(data, port == 9999)
+                    if model:
+                        old = heard.setdefault(ip, {"name": "", "model": model})
+                        old["name"] = old["name"] or name
+    except OSError:
+        pass
+    if kind == "names":
+        return {ip: _named(answer, names) for ip, (answer, names) in heard.items()}
+    return heard
+
+
+def google_device(ip, timeout):
+    """Read the name and model that a Google or Nest speaker, display or Chromecast gives without a login."""
+    for port, secure in ((8443, True), (8008, False)):
+        kind = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        conn = kind(ip, port, timeout=timeout, **({"context": _tls_context()} if secure else {}))
+        try:
+            conn.request("GET", "/setup/eureka_info?params=name,device_info", headers={"Connection": "close"})
+            reply = conn.getresponse()
+            info = json.loads(reply.read(65536)) if reply.status == 200 else {}
+            model = clean((info.get("device_info") or {}).get("model_name"), 60)
+            name = clean(info.get("name"), 80)
+            if model or name:
+                return {"name": name, "model": model}
+        except (OSError, http.client.HTTPException, ValueError, AttributeError, TypeError, RecursionError):
+            pass
+        finally:
+            conn.close()
+    return {"name": "", "model": ""}
+
+
+def roku(ip, timeout, port=8060):
+    """Read the name and model a Roku gives without a login, such as "Roku Express 4K+ (3941X2)".
+
+    The answer also has serial numbers and the Wi-Fi name, which are dropped here.
+    """
+    conn = http.client.HTTPConnection(ip, port, timeout=timeout)
+    try:
+        conn.request("GET", "/query/device-info", headers={"Connection": "close"})
+        reply = conn.getresponse()
+        text = reply.read(65536).decode("utf-8", "replace") if reply.status == 200 else ""
+    except (OSError, http.client.HTTPException):
+        text = ""
+    finally:
+        conn.close()
+    said = {tag: clean(html.unescape(value), 80) for tag, value in re.findall(r"<([a-z-]+)>([^<]*)</\1>", text)}
+    name, number = said.get("model-name", ""), said.get("model-number", "")
+    return {"name": said.get("user-device-name") or said.get("friendly-device-name", ""),
+            "model": "%s (%s)" % (name, number) if name and number and number not in name else name or number}
 
 
 def _tplink_answer(data, older):
@@ -364,10 +483,7 @@ def announced(ip, timeout, port=5353):
     """
     result = {"host": "", "name": "", "services": "", "model": ""}
     reverse = ".".join(reversed(ip.split("."))) + ".in-addr.arpa"
-    query = struct.pack(">HHHHHH", 0x5053, 0, 1 + len(NAMED_SERVICES), 0, 0, 0)
-    for name in (reverse,) + NAMED_SERVICES:
-        query += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"
-        query += struct.pack(">HH", 12, 0x8001)  # PTR, unicast reply wanted
+    query = _names_question((reverse,) + NAMED_SERVICES)
     names = {}
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -384,6 +500,18 @@ def announced(ip, timeout, port=5353):
                         pass
     except OSError:
         pass
+    return _named(result, names)
+
+
+def _names_question(wanted):
+    query = struct.pack(">HHHHHH", 0x5053, 0, len(wanted), 0, 0, 0)
+    for name in wanted:
+        query += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"
+        query += struct.pack(">HH", 12, 0x8001)  # PTR, unicast reply wanted
+    return query
+
+
+def _named(result, names):
     found = [s for s in NAMED_SERVICES if s in names]
     result["services"] = " ".join(s[:-6] + "." for s in found)
     if found:

@@ -214,6 +214,69 @@ async function openScan(id, quiet) {
   fillShow(); drawResults();
 }
 
+/* ---------- column order ---------- */
+// Returns the columns in the user's order. One the saved order doesn't know follows its usual neighbor.
+function ordered(name, columns) {
+  const saved = S.settings.columnOrder?.[name];
+  if (!saved) return columns;
+  const list = saved.map(k => columns.find(c => c[0] === k)).filter(Boolean);
+  columns.forEach((c, i) => { if (!list.includes(c)) list.splice(i ? list.indexOf(columns[i - 1]) + 1 : 0, 0, c); });
+  return list;
+}
+const redraw = name => name === "hosts" ? scan && drawResults() : drawDevices();
+const saveOrder = tryDo(async () => { await api("/api/settings", { columnOrder: S.settings.columnOrder }); });
+function moveColumn(name, key, target, after) {
+  const list = ordered(name, name === "hosts" ? COLUMNS : KNOWN).map(c => c[0]), before = list.join();
+  if (key === target) return;
+  list.splice(list.indexOf(key), 1);
+  list.splice(list.indexOf(target) + (after ? 1 : 0), 0, key);
+  if (list.join() === before) return;
+  (S.settings.columnOrder ||= {})[name] = list;
+  redraw(name); saveOrder();
+}
+function dragColumn(table, key, startX) {
+  // Listens on the page and looks headings up by name, because a running scan redraws the table.
+  let moved = false, target = null, after = false;
+  const heads = () => $$("thead th", table);
+  const clear = () => heads().forEach(th => th.classList.remove("moving", "drop-before", "drop-after"));
+  const move = e => {
+    if (!moved && Math.abs(e.clientX - startX) < 6) return;
+    moved = true; document.body.classList.add("reordering");
+    const wrap = table.parentElement, edge = wrap.getBoundingClientRect();
+    if (e.clientX > edge.right - 40) wrap.scrollLeft += 15; else if (e.clientX < edge.left + 40) wrap.scrollLeft -= 15;
+    const all = heads(), boxes = all.map(th => th.getBoundingClientRect());
+    let i = boxes.findIndex(b => e.clientX < b.right);
+    if (i < 0) i = boxes.length - 1;
+    target = table.keys[i]; after = e.clientX > boxes[i].left + boxes[i].width / 2;
+    clear();
+    all[table.keys.indexOf(key)]?.classList.add("moving");
+    if (target !== key) all[i].classList.add(after ? "drop-after" : "drop-before");
+  };
+  const stop = e => {
+    document.removeEventListener("pointermove", move);
+    for (const kind of ["pointerup", "pointercancel"]) document.removeEventListener(kind, stop);
+    document.removeEventListener("keydown", escape);
+    document.body.classList.remove("reordering"); clear();
+    if (!moved) return;
+    // Letting go over a heading would otherwise also sort by it.
+    const noClick = c => { c.stopPropagation(); c.preventDefault(); };
+    document.addEventListener("click", noClick, true);
+    setTimeout(() => document.removeEventListener("click", noClick, true));
+    if (e.type === "pointerup" && target) moveColumn(table.dataset.name, key, target, after);
+  };
+  const escape = e => { if (e.key === "Escape") stop(e); };
+  document.addEventListener("pointermove", move);
+  document.addEventListener("keydown", escape);
+  for (const kind of ["pointerup", "pointercancel"]) document.addEventListener(kind, stop);
+}
+function nudgeColumn(table, key, step) {
+  const { name } = table.dataset, target = table.keys[table.keys.indexOf(key) + step];
+  if (!target) return;
+  moveColumn(name, key, target, step > 0);
+  const now = $$("table").find(t => t.dataset.name === name);  // the Devices table is replaced when it is redrawn
+  $$("thead button", now)[now.keys.indexOf(key)]?.focus();
+}
+
 /* ---------- column widths ---------- */
 // Tables size themselves until a column edge is dragged. After that every column has a set width.
 const MIN_WIDTH = 48;
@@ -223,13 +286,21 @@ function sizable(table, name, keys) {
   $$("thead th", table).forEach((th, i) => th.append(el("span", { class: "grip", title: "Drag to resize. Double-click to fit.",
     onpointerdown: e => { if (e.button === 0) { e.preventDefault(); dragWidth(table, keys[i], e.clientX); } },
     ondblclick: () => fitWidth(table, i) })));
+  $$("thead button", table).forEach((b, i) => {
+    b.title = "Click to sort. Drag to move this column, or press Shift with the left or right arrow key.";
+    b.onpointerdown = e => { if (e.button === 0) dragColumn(table, keys[i], e.clientX); };
+    b.onkeydown = e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (step && e.shiftKey) { e.preventDefault(); nudgeColumn(table, keys[i], step); }
+    };
+  });
   applyWidths(table);
 }
 function applyWidths(table) {
   const widths = widthsOf(table.dataset.name);
   $("colgroup", table)?.remove();
   table.classList.toggle("sized", !!widths);
-  $$(`[data-reset=${table.dataset.name}]`).forEach(b => b.hidden = !widths);
+  $$(`[data-reset=${table.dataset.name}]`).forEach(b => b.hidden = !widths && !S.settings.columnOrder?.[table.dataset.name]);
   if (!widths) { table.style.width = ""; return; }
   const sizes = table.keys.map(k => widths[k] || 150);
   table.prepend(el("colgroup", {}, sizes.map(w => el("col", { style: `width:${w}px` }))));
@@ -263,16 +334,16 @@ function fitWidth(table, i) {
   saveWidths();
 }
 $$("[data-reset]").forEach(b => b.onclick = () => {
-  delete S.settings.columnWidths[b.dataset.reset];
-  $$("table").filter(t => t.dataset.name === b.dataset.reset).forEach(applyWidths);
-  b.hidden = true; saveWidths();
+  const name = b.dataset.reset;
+  delete S.settings.columnWidths?.[name]; delete S.settings.columnOrder?.[name];
+  b.hidden = true; redraw(name); saveWidths(); saveOrder();
 });
 
 /* ---------- results table ---------- */
 const COLUMNS = [
-  ["ip", "IP address", true], ["myName", "My name", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["hostname", "Hostname", true],
+  ["ip", "IP address", true], ["myName", "My name", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["model", "Model", true], ["hostname", "Hostname", true],
   ["announced", "Announced name", true],
-  ["type", "Device type", true], ["model", "Model", true], ["range", "Static or DHCP", true], ["change", "Since last scan", true], ["web", "Web page", true],
+  ["type", "Device type", true], ["range", "Static or DHCP", true], ["change", "Since last scan", true], ["web", "Web page", true],
   ["portNames", "Open ports", false], ["title", "Page title", false], ["server", "Web server", false], ["cert", "Certificate", false],
   ["banner", "Service greeting", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
 ];
@@ -307,7 +378,7 @@ function fillFilter(box, all, names, busy) {
 }
 const passes = (box, name) => !box.value || box.value === "t:" + name.toLowerCase();
 function drawColumns() {
-  $("#columns > div").replaceChildren(...COLUMNS.map(([key, label]) => el("label", { class: "check" },
+  $("#columns > div").replaceChildren(...ordered("hosts", COLUMNS).map(([key, label]) => el("label", { class: "check" },
     el("input", { type: "checkbox", checked: isShown(key), onchange: tryDo(async e => {
       const off = hidden(), on = forced();
       if (e.target.checked) { off.delete(key); if (!hasData(key)) on.add(key); }
@@ -332,7 +403,7 @@ function drawResults() {
   $("#to-compare").disabled = $("#export").inert = scan.state === "running";
   $$("#export a").forEach(a => a.href = `/api/export/${scan.id}/${a.dataset.export}`);
 
-  const cols = COLUMNS.filter(c => isShown(c[0]) && (c[0] !== "change" || scan.previous));
+  const cols = ordered("hosts", COLUMNS).filter(c => isShown(c[0]) && (c[0] !== "change" || scan.previous));
   $("#hosts thead").replaceChildren(el("tr", {}, cols.map(([key, label]) => el("th", {
     "aria-sort": sort.key === key ? (sort.dir > 0 ? "ascending" : "descending") : undefined },
     el("button", { onclick: () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; drawResults(); } },
@@ -397,11 +468,15 @@ function showDevice(h, naming = false) {
   // Enter saves from the name box. In the notes it starts a new line, so there it takes Ctrl+Enter.
   const saveOnEnter = e => { if (e.key === "Enter" && !e.isComposing && (e.target === name || e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); } };
   name.onkeydown = note.onkeydown = saveOnEnter;
-  const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && `${h.hostname} (${h.nameSource})`],
+  // Fills in the box without saving, so the name can still be changed. Enter or the save button keeps it.
+  const announced = (h.announced || "").trim().slice(0, 100);
+  const use = announced && el("button", { title: "Fills in the name box. Nothing is saved yet.", onclick: () => { name.value = announced; use.hidden = true; name.focus(); } }, `Use announced name: ${announced}`);
+  if (use) name.oninput = () => { use.hidden = name.value.trim() === announced; }, name.oninput();
+  const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && h.hostname + (h.nameSource ? ` (${h.nameSource})` : "")],
     ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
     ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
-    ["Found by", h.foundBy], ["Response", h.rtt === null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem],
+    ["Asked for its model", h.asked], ["Found by", h.foundBy], ["Response", h.rtt == null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem],
     ["First seen", when(h.firstSeen)], ["Last seen", when(h.lastSeen)], ["Checked again", h.silent && `No answer, ${when(h.silent)}`]];
   const inScan = scan && scan.hosts.get(h.ip)?.id === h.id;
   const reload = async () => {
@@ -410,6 +485,7 @@ function showDevice(h, naming = false) {
   };
   fill(box, el("h2", {}, h.myName ? `${h.myName} (${h.ip})` : h.ip),
     h.id && el("div", { class: "numbers" }, el("label", { class: "field" }, "My name", name)),
+    h.id && use && el("div", { class: "row" }, use),
     h.id && el("label", { class: "field", style: "margin-top:8px" }, "My notes", note),
     h.id && el("div", { class: "row" }, save, !h.mac && el("span", { class: "muted" }, "No MAC address, so these stay with this IP address in this profile.")),
     el("dl", {}, facts.filter(f => f[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
@@ -550,19 +626,23 @@ function drawDevices() {
   $("#devices-title").textContent = `${profile().name}: ${plural(known.length, "device")}`;
   const box = $("#devices-body");
   if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, known.length ? "No devices match this search or filter." : "Run a scan with this profile and its devices will be listed here."));
+  const cols = ordered("devices", KNOWN);
+  const cells = d => ({
+    myName: el("td", { class: "long" }, el("button", { class: d.myName ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d, !d.myName) }, d.myName || "Add a name")),
+    ip: el("td", { class: "num" }, lines(...d.ips)), mac: el("td", { class: "num" }, d.mac || "Not available"),
+    device: el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor)),
+    lastSeen: el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), firstSeen: el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
+    note: el("td", { class: "long" }, d.note)
+  });
   box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
-    el("thead", {}, el("tr", {}, KNOWN.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },
+    el("thead", {}, el("tr", {}, cols.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },
       el("button", { onclick: () => {
         sortKnown(k, key === k ? -dir : k.endsWith("Seen") ? -1 : 1);  // dates start with the newest
-        $$("thead button", box)[KNOWN.findIndex(c => c[0] === k)]?.focus();
+        $$("thead button", box)[cols.findIndex(c => c[0] === k)]?.focus();
       } }, label + (key === k ? (dir > 0 ? " \u25B4" : " \u25BE") : "")))))),
     el("tbody", {}, rows.map(d => el("tr", { class: "click", onclick: e => { if (!e.target.closest("button")) showDevice(d); } },
-      el("td", { class: "long" }, el("button", { class: d.myName ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d, !d.myName) }, d.myName || "Add a name")),
-      el("td", { class: "num" }, lines(...d.ips)), el("td", { class: "num" }, d.mac || "Not available"),
-      el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor)),
-      el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
-      el("td", { class: "long" }, d.note)))))));
-  sizable($("table", box), "devices", KNOWN.map(c => c[0]));
+      (row => cols.map(c => row[c[0]]))(cells(d))))))));
+  sizable($("table", box), "devices", cols.map(c => c[0]));
 }
 $("#devices-search").oninput = $("#devices-maker").onchange = drawDevices;
 $("#devices-order").onchange = e => { const [key, dir] = e.target.value.split(":"); sortKnown(key, +dir); };
@@ -940,7 +1020,7 @@ function drawScanSettings() {
       number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
     check("extraCheck", "Check silent addresses once more (slower)"),
     text("ports", "Ports to check"), text("reservedWords", "Words that mark a row in your list as reserved or not deployed"),
-    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa and Tapo). The app never signs in or changes a device."),
+    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, Google, Nest and Roku). The app never signs in or changes a device."),
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, read(i.dataset.s)])));
       drawScanSettings(); say("Saved the scan settings.");

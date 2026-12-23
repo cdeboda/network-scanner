@@ -160,3 +160,6 @@ button.help { width: 18px; height: 18px; min-height: 0; padding: 0; border-radiu
 #results .title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .facts { grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 2px 0 12px; }
 button.named { color: var(--text); }
+.reordering, .reordering * { cursor: grabbing !important; user-select: none; }
+th.moving { opacity: .5; }
+th.drop-before { box-shadow: inset 3px 0 var(--accent); } th.drop-after { box-shadow: inset -3px 0 var(--accent); }

@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from . import compare, export, osnet, workbook
 from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, merge, parse_ranges, subtract
 from .devices import Devices
-from .rules import Classifier
+from .rules import Classifier, drop_program_names
 from .scanner import Scan
 from .store import Store, StoreError, read_json
 from .vendors import UpdateError, Vendors
@@ -44,6 +44,7 @@ class App:
         names = self.store.settings()["typeNames"]
 
         def identify(host):
+            drop_program_names(host)
             host["vendor"], host["typeOverride"] = self.vendors.lookup(host["mac"], corrections)
             host["type"], host["typeWhy"] = self.classifier.device_type(host, rules, names, profile_key)
             return self.devices.label(host, profile_key)
@@ -131,7 +132,7 @@ class App:
             self.refreshing = True
         try:
             old = record["hosts"][place]
-            scan = Scan({"range": ip}, self.store.scan_settings(), self.identifier(record.get("profileKey", "")))
+            scan = Scan({"range": ip, "skip": skip}, self.store.scan_settings(), self.identifier(record.get("profileKey", "")))
             scan.thread.start()
             scan.thread.join()
             if scan.state == "error":

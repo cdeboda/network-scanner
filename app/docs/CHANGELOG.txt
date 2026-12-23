@@ -1,6 +1,24 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.6.0  (2026-12-23)
+-------------------------
+- Drag a column heading to move the column, in scan results and on the Devices
+  page. The order is remembered. "Reset columns" puts order and widths back.
+- "Use announced name" in a device's window fills in "My name" with the name the
+  device gives itself.
+- Model comes right after the manufacturer, also in Excel and CSV exports.
+- Asks Kasa, Tapo, Google and Nest devices for their name and model in more ways,
+  including one question to the whole local network. With any addresses to skip
+  on that network, the network-wide question is not asked.
+- Shows the product name and model number of Rokus, such as "Roku Express 4K+
+  (3941X2)", also for ones with another company's network chip.
+- Click a TP-Link, Google or Roku device to see whether it answered. Kasa and Tapo
+  devices are recognized even when they give no exact model.
+- A device opened from the Devices page no longer shows "undefined".
+- A computer running Spotify is no longer named "Spotify Desktop Launcher". Its
+  own name is shown, also in scans you already saved.
+
 1.5.0  (2026-12-23)
 -------------------------
 - Recognizes TP-Link Kasa and Tapo switches, plugs, lights, cameras and hubs, and

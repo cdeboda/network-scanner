@@ -38,8 +38,8 @@ def label_for(value, static, dhcp):
 class Scan:
     def __init__(self, request, settings, identify):
         """identify(host) fills in vendor, device type and model."""
-        asked = merge(parse_ranges(request["range"]))
-        self.ranges = subtract(asked, parse_ranges(request.get("skip")))  # skipped addresses are never contacted
+        asked, self.skip = merge(parse_ranges(request["range"])), parse_ranges(request.get("skip"))
+        self.ranges = subtract(asked, self.skip)  # skipped addresses are never contacted
         self.total = count(self.ranges)
         skipped = count(asked) - self.total
         self.static = parse_ranges(request.get("static"))
@@ -64,6 +64,7 @@ class Scan:
         self.nics = osnet.adapters()
         # Names can hang for a long time on Windows, so they get their own threads.
         self.names = ThreadPoolExecutor(16, "names")
+        self.shouts, self.shouting = {}, threading.Lock()
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     # --- results -----------------------------------------------------------
@@ -90,6 +91,28 @@ class Scan:
             self.version += 1
             self.hosts[host["ip"]] = host
             self.versions[host["ip"]] = self.version
+
+    def _shout(self, kind, ip):
+        """What a device said to a question for its whole network. Each network is asked once a scan."""
+        value = ip_int(ip)
+        nic = self._nic_for(value)
+        # A network-wide question also reaches the addresses to skip, so with any of those it is not asked.
+        if not nic or self.stop.is_set() or any(a <= nic["last"] and b >= nic["first"] for a, b in self.skip):
+            return {}
+        with self.shouting:
+            key = (kind, nic["ip"])
+            if key not in self.shouts:
+                self.shouts[key] = box = {"done": threading.Event(), "heard": {}}
+
+                def ask():
+                    try:
+                        box["heard"] = fp.shout(nic, kind, 2.5)
+                    finally:
+                        box["done"].set()
+                threading.Thread(target=ask, daemon=True).start()
+            box = self.shouts[key]
+        box["done"].wait(4)
+        return box["heard"].get(ip, {})
 
     # --- work --------------------------------------------------------------
     def _nic_for(self, value):
@@ -254,7 +277,7 @@ class Scan:
                 "range": label_for(value, self.static, self.dhcp), "ports": [], "portNames": "",
                 "web": "", "hostname": "", "nameSource": "", "netbios": "", "title": "", "server": "",
                 "realm": "", "cert": "", "banner": "", "pjlink": "", "maker": "", "pjModel": "",
-                "upnpModel": "", "smartHome": False, "announced": "", "services": "",
+                "upnpModel": "", "smartHome": False, "asked": "", "announced": "", "services": "",
                 "model": "", "self": bool(nic and ip == nic["ip"]), "complete": False}
 
     def _describe(self, first):
@@ -275,7 +298,9 @@ class Scan:
                 "%d %s" % (p, PORT_NAMES[p]) if p in PORT_NAMES else str(p) for p in ports)
             page = asks.submit(self._pages, ip, ports)
             described = asks.submit(fp.upnp, ip, 1.5) if polite else None
-            smart = asks.submit(fp.tplink, ip, 1.8) if polite and re.search(r"\bTP-?Link\b", first.get("vendor") or "", re.I) else None
+            vendor = first.get("vendor") or ""
+            smart = asks.submit(fp.tplink, ip, 1.8) if polite and re.search(r"\bTP-?Link\b", vendor, re.I) else None
+            google = asks.submit(fp.google_device, ip, 2) if polite and re.search(r"\b(Google|Nest Labs)\b", vendor, re.I) else None
             greetings = [(p, asks.submit(fp.greeting, ip, p, 1.2)) for p in (23, 22) if polite and p in ports]
             projector = asks.submit(fp.pjlink, ip, 2) if polite and 4352 in ports else None
 
@@ -287,7 +312,30 @@ class Scan:
             info = projector.result() if projector else {}
             heard = heard.result() if heard else {"host": "", "name": "", "services": "", "model": ""}
             described = described.result() if described else {"name": "", "maker": "", "model": ""}
-            smart = smart.result() if smart else {"name": "", "model": ""}
+            if polite and not heard["name"]:
+                loud = self._shout("names", ip)
+                heard = {k: heard[k] or loud.get(k, "") for k in heard}
+            how = []
+            if smart:
+                smart = smart.result()
+                if not smart["model"]:
+                    loud = self._shout("tplink", ip)
+                    smart = dict(smart, **loud, how="the network-wide question") if loud else smart
+                how.append("Kasa or Tapo: " + ("answered " + smart["how"] if smart["model"] else
+                                               "no answer" + (", port 9999 is closed" if smart["how"] else "")))
+            smart = smart or {"name": "", "model": ""}
+            if google:
+                google = google.result()
+                how.append("Google: " + (", ".join(t for t, yes in (("announces itself", heard["services"]),
+                                                                  ("gives its details", google["name"] or google["model"])) if yes) or "no answer"))
+            google = google or {"name": "", "model": ""}
+            # Many Rokus have another company's network chip, so their own words count too.
+            stick = {"name": "", "model": ""}
+            if polite and not self.stop.is_set() and re.search(
+                    r"\bRoku\b", " ".join((vendor, heard["name"], described["name"], described["maker"])), re.I):
+                stick = fp.roku(ip, 2)
+                how.append("Roku: " + ("gives its details" if stick["model"] else "no answer"))
+            host["asked"] = ". ".join(how)
             if not self.stop.is_set():
                 # Something was listening but said nothing: ask once more, on its own.
                 if host["web"] and not any(host[k] for k in ("title", "server", "realm", "cert")):
@@ -299,9 +347,9 @@ class Scan:
             host["banner"] = " | ".join(t for t in texts.values() if t)
             host["pjlink"], host["pjModel"] = info.get("pjlink", ""), info.get("model", "")
             host["services"] = heard["services"]
-            host["announced"] = heard["name"] or smart["name"] or described["name"]
-            host["maker"] = info.get("maker", "") or described["maker"]
-            host["upnpModel"] = smart["model"] or heard["model"] or described["model"]
+            host["announced"] = heard["name"] or google["name"] or smart["name"] or stick["name"] or described["name"]
+            host["maker"] = info.get("maker", "") or described["maker"] or ("Roku" if stick["model"] else "")
+            host["upnpModel"] = smart["model"] or stick["model"] or heard["model"] or google["model"] or described["model"]
             host["smartHome"] = bool(smart["model"])
             try:
                 dns = name.result(timeout=6)

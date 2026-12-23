@@ -121,7 +121,7 @@ class Announce(unittest.TestCase):
             self.assertEqual(fingerprint.announced("127.0.0.1", .2, self.serve(lambda q: junk))["name"], "")
         self.assertIn("Google Cast", CLS.device_type(host("1.1.1.1", **{"services": got["services"]}))[0])
     def test_tplink(self):
-        scramble, ask = fingerprint._tplink_scramble, lambda old, new=None, t=.6: fingerprint.tplink("127.0.0.1", t, (self.serve(old), self.serve(new) if new else 9))
+        scramble, ask = fingerprint._tplink_scramble, lambda old, new=None, t=.6: {k: v for k, v in fingerprint.tplink("127.0.0.1", t, (self.serve(old), self.serve(new) if new else 9)).items() if k != "how"}
         def old(q):
             self.assertEqual(json.loads(scramble(q, True)), {"system": {"get_sysinfo": {}}})
             return scramble(json.dumps({"system": {"get_sysinfo": {"alias": "Porch Light", "model": "HS200(US)", "latitude_i": 407000, "longitude_i": -740000}}}).encode())
@@ -137,6 +137,30 @@ class Announce(unittest.TestCase):
                         "C210": "Tapo camera or doorbell", "KL430": "Kasa smart light"}.items():
             self.assertEqual(t(vendor="TP-Link Systems Inc.", model=m), want); self.assertEqual(t(vendor="TP-LINK TECHNOLOGIES CO.,LTD.", hostname=m + ".lan"), want)
         self.assertEqual(t(vendor="TP-Link Systems Inc.", hostname="Archer_C1200"), "Network equipment"); self.assertEqual(t(vendor="TP-Link Systems Inc."), "Network equipment"); self.assertNotIn("Tapo", t(vendor="Dell Inc.", hostname="C200"))
+    def test_silent(self):
+        """Devices that ignore the direct questions: Kasa over TCP, the network-wide question, and Kasa's own web server."""
+        scramble = fingerprint._tplink_scramble
+        def device(sock):
+            c, _ = sock.accept(); c.recv(999); body = scramble(b'{"system":{"get_sysinfo":{"alias":"Den","model":"HS210(US)"}}}'); c.sendall(struct.pack(">I", len(body)) + body); c.close()
+        sock = socket.create_server(("127.0.0.1", 0)); self.addCleanup(sock.close); threading.Thread(target=device, args=(sock,), daemon=True).start()
+        self.assertEqual(fingerprint._tplink_tcp("127.0.0.1", sock.getsockname()[1], 1)[:2], ("Den", "HS210"))
+        self.assertIn("smart home", CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="SHIP 2.0"))[0]); self.assertEqual(CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="nginx"))[0], "Network equipment")
+        nic, asked, real = {"ip": "10.1.0.9", "first": n.ip_int("10.1.0.0"), "last": n.ip_int("10.1.0.255")}, [], fingerprint.shout; self.addCleanup(setattr, fingerprint, "shout", real)
+        fingerprint.shout = lambda nic, kind, s: asked.append(kind) or {"10.1.0.5": {"model": "HS200"}}
+        for skip, want in (("", {"model": "HS200"}), ("10.1.0.77", {}), ("10.2.0.0/24", {"model": "HS200"})):
+            scan = scanner.Scan({"range": "10.1.0.5", "skip": skip}, {}, lambda h: h); scan._nic_for = lambda v: nic
+            self.assertEqual([scan._shout("tplink", "10.1.0.5"), scan._shout("tplink", "10.1.0.5")], [want, want], skip)
+        self.assertEqual(asked, ["tplink"] * 2)
+    def test_roku(self):
+        body = [b""]
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_GET(self): self.send_response(200 if self.path == "/query/device-info" else 404); self.end_headers(); self.wfile.write(body[0])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
+        for body[0], want in ((b"<device-info><serial-number>X1</serial-number><model-name>Roku Express 4K+</model-name>\n<model-number>3941X2</model-number><user-device-name>Bob &amp; Ann</user-device-name></device-info>", {"name": "Bob & Ann", "model": "Roku Express 4K+ (3941X2)"}),
+                              (b"<model-number>4200X</model-number><user-device-name/>", {"name": "", "model": "4200X"}), (b"\xff<a>", {"name": "", "model": ""})):
+            self.assertEqual(fingerprint.roku("127.0.0.1", 1, web.server_port), want)
+        self.assertEqual(fingerprint.roku("127.0.0.1", .5, 9), {"name": "", "model": ""})
     def test_upnp(self):
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(*a): pass
@@ -298,6 +322,12 @@ class Web(unittest.TestCase):
             self.assertEqual(self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.4"})[0], 400); self.assertEqual(self.call("/api/scan/start", {"range": "127.0.0.4", "profileKey": key})[0], 400)
             path = st._profile_path(key); open(path, "w").write("{broken"); self.assertEqual(self.call("/api/scan/start", {"range": "127.0.0.1", "profileKey": key})[0], 400); self.assertEqual(asked, [])
         os.remove(path)
+    def test_program_names(self):
+        """Spotify answers for the computer it runs on. Its name is dropped, also from scans saved earlier."""
+        pc = host("10.6.0.5", "00-14-22-01-02-03", hostname="DEN-PC", announced="Spotify Desktop Launcher", maker="Spotify AB", model="Spotify Desktop"); tv = host("10.6.0.6", "00-14-22-01-02-04", announced="Living Room TV", maker="Sony", model="X90")
+        r = rec([pc, tv], rng="10.6.0.0/24", id="20261203-000000-001", profileKey="general"); self.app.store.save_scan(r); self.app.devices.add(r)
+        for rows in (json.loads(self.call("/api/scan/" + r["id"])[1])["hosts"], [d for d in json.loads(self.call("/api/devices?profile=general")[1]) if d["ip"].startswith("10.6.0.")]):
+            self.assertEqual([[h.get(k, "") for k in ("hostname", "announced", "maker", "model")] for h in sorted(rows, key=lambda h: h["ip"])], [["DEN-PC", "", "", ""], ["", "Living Room TV", "Sony", "X90"]])
     def test_backup(self):
         code, raw = self.call("/api/backup.zip"); self.assertEqual(code, 200); z = zipfile.ZipFile(io.BytesIO(raw)); names = z.namelist()
         self.assertTrue({"data/settings.json", "data/devices.json", "data/profiles/general.json"} <= set(names)); self.assertTrue(all(x.startswith("data/") and ".." not in x for x in names))
@@ -316,6 +346,8 @@ class Web(unittest.TestCase):
         self.assertEqual(json.loads(self.call("/api/settings", {"typeNames": {"printer": "  My  printer ", "x": " "}})[1])["typeNames"], {"printer": "My printer"}); self.call("/api/settings", {"typeNames": {}})
         got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
         self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})
+        got = json.loads(self.call("/api/settings", {"columnOrder": {"hosts": ["mac", "ip", "mac", 5], "y": 3}})[1]); self.assertEqual(got["columnOrder"], {"hosts": ["mac", "ip", "5"]})
+        self.assertEqual(json.loads(self.call("/api/settings", {"columnOrder": None})[1])["columnOrder"], {})
     def test_store(self):
         self.assertEqual(self.call("/api/settings", {"workers": 0})[0], 400); self.assertEqual(self.call("/api/settings", {"ports": "80, x"})[0], 400)
         self.assertEqual(self.call("/api/profile/save", {"key": "../x", "profile": {"name": "a"}})[0], 400)

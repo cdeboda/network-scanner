@@ -11,7 +11,7 @@ from .netutil import norm_mac
 from .rules import FIELDS
 from .store import StoreError, read_json, write_json
 
-KEEP = tuple(f for f in FIELDS if f != "vendor") + ("ports", "pjlink", "web", "range")
+KEEP = tuple(f for f in FIELDS if f != "vendor") + ("ports", "pjlink", "web", "range", "asked")
 
 
 def device_id(mac, ip, profile):

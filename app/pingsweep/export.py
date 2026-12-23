@@ -2,9 +2,9 @@
 import csv
 import io
 
-COLUMNS = (("ip", "IP"), ("myName", "My Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("hostname", "Hostname"),
+COLUMNS = (("ip", "IP"), ("myName", "My Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("model", "Model"), ("hostname", "Hostname"),
            ("announced", "Announced Name"),
-           ("type", "Device Type"), ("model", "Model"), ("range", "Static or DHCP"), ("web", "Web Page"),
+           ("type", "Device Type"), ("range", "Static or DHCP"), ("web", "Web Page"),
            ("portNames", "Open Ports"), ("title", "Web Page Title"), ("server", "Web Server"),
            ("cert", "HTTPS Certificate"), ("banner", "Service Greeting"), ("netbios", "Windows Name"),
            ("note", "My Notes"), ("firstSeen", "First Seen"), ("lastSeen", "Last Seen"), ("foundBy", "Found By"), ("ttl", "TTL"), ("rtt", "Response (ms)"))

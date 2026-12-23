@@ -21,10 +21,13 @@ def _rule(key, kind, why, test):
     return {"id": key, "type": kind, "why": why, "test": test}
 
 
+# Checked just before "Network equipment", which every TP-Link device would match.
+SMART_HOME = _rule("tplink-smart-home", "Kasa or Tapo smart home device", "Answers as a Kasa or Tapo device",
+                   lambda h, p: h.get("smartHome") or str(h.get("vendor") or "").upper().startswith("TP-LINK")
+                   and str(h.get("server") or "").startswith("SHIP"))
 # Clues that are only used when no rule recognized a name. VAGUE ones come after the
 # rules marked "last", which know no more than who made a part inside the device.
 FALLBACK = (
-    _rule("tplink-smart-home", "Kasa or Tapo smart home device", "Answers as a Kasa or Tapo device", lambda h, p: h.get("smartHome")),
     _rule("answers-pjlink", "Projector or display", "Answers PJLink", lambda h, p: h.get("pjlink")),
     _rule("printer-port", "Printer", "Printer port open", lambda h, p: p & {9100, 515}),
     _rule("video-port", "Camera or video device", "Video streaming port open", lambda h, p: 554 in p),
@@ -46,6 +49,7 @@ class Classifier:
                         for r in self.builtin}
         self.order = [r for r in self.builtin if not r.get("last")] + list(FALLBACK) \
             + [r for r in self.builtin if r.get("last")] + list(VAGUE)
+        self.order.insert(next(i for i, r in enumerate(self.order) if r["id"] == "network-equipment"), SMART_HOME)
         self.brands = [(re.compile(b["match"], re.I), b["name"]) for b in builtin["brands"]]
 
     def device_type(self, host, user_rules=(), names={}, profile=""):
@@ -104,6 +108,19 @@ LABELS = {"vendor": "MAC manufacturer", "hostname": "hostname", "title": "web pa
           "banner": "service greeting", "maker": "maker the device reports",
           "model": "reported model", "netbios": "Windows name",
           "announced": "name the device announces", "services": "services the device announces"}
+
+
+# Programs that answer for the computer they run on, such as "Spotify Desktop Launcher".
+PROGRAMS = re.compile(r"\bSpotify\b", re.I)
+
+
+def drop_program_names(host):
+    """Forget what a program said about itself, so the computer's own name is shown."""
+    if PROGRAMS.search(host.get("announced") or ""):
+        host["announced"] = ""
+    for field in ("maker", "model", "upnpModel"):
+        if PROGRAMS.search(host.get(field) or ""):
+            host[field] = ""
 
 
 def model_from(host):

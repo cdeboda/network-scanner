@@ -115,7 +115,9 @@ Backup         Saves everything in the data folder as one zip file. To use it,
                quit the app and extract the zip into the Network Scanner folder.
 
 Drag a column edge to resize it, or double-click the edge to fit its contents.
-The widths are remembered. "Reset widths" puts them back.
+Drag a column heading sideways to move the column, or select it and press Shift
+with the left or right arrow key. Both are remembered. "Reset columns" puts the
+order and the widths back.
 
 
 FOLDERS
