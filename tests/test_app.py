@@ -1,5 +1,5 @@
 """python3 -I tests/test_app.py   (no network access needed)"""
-import zlib, csv, http.server, io, json, os, re, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
+import zlib, csv, http.server, io, json, os, re, shutil, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from unittest import mock
@@ -366,6 +366,21 @@ class Web(unittest.TestCase):
         for k in (home, other): self.assertEqual(self.call("/api/profile/delete", {"key": k})[0], 200)
         self.assertEqual(files(), start); self.assertIn(st.settings()["activeProfile"], st.profiles())
         save("AV network", "example-campus"); self.assertIn("av-network", files()); self.assertIn("example-campus", st.profiles()); save("Example Campus AV", "example-campus"); self.assertIn("example-campus-av", files())
+    def test_scan_folders(self):
+        """Scans sit in their profile's folder, move with it, and are found wherever they are."""
+        data = tempfile.mkdtemp(); st = Store(DEF, data); root = os.path.join(data, "scans"); prof = lambda name, key="": st.save_profile(key, {"name": name})
+        tree = lambda: sorted(os.path.relpath(os.path.join(f, x), root).replace(os.sep, "/") for f, _, names in os.walk(root) for x in names); ids = lambda: [s["id"] for s in st.scans()]
+        old = lambda i, **k: json.dump(rec([host("10.7.0.5")], id=i, **k), open(os.path.join(root, i + ".json"), "w"))
+        home = prof("Home Net"); old("s1", profileKey=home, profile="Home Net"); old("s2", profileKey="gone", profile="Old Site"); old("s3"); open(os.path.join(root, "s4.json"), "w").write("{bad")
+        st = Store(DEF, data); self.assertEqual(tree(), ["home-net/s1.json", "old-site/s2.json", "other/s3.json", "s4.json"]); self.assertEqual(ids(), ["s3", "s2", "s1"])
+        st.save_scan(rec([], id="s5", profileKey=home, profile="Home Net")); st.save_scan(rec([], id="s1", profileKey=home)); self.assertEqual(tree()[:2], ["home-net/s1.json", "home-net/s5.json"])
+        other = prof("Old Site"); prof("Beach", home); self.assertEqual(tree(), ["beach/s1.json", "beach/s5.json", "old-site/s2.json", "other/s3.json", "s4.json"]); self.assertFalse(os.path.exists(os.path.join(root, "home-net")))
+        prof("Moved", other); self.assertIn("old-site/s2.json", tree())  # that scan is the deleted profile's, not this one's
+        with mock.patch("pingsweep.store.os.replace", side_effect=PermissionError): st._sort_scans("beach")
+        old("s1", profileKey=home); self.assertEqual(len(ids()), 4); st.delete_scan("s1"); self.assertNotIn("s1", ids()); self.assertRaises(StoreError, st.scan, "s1")
+        old("s5", profileKey=home); shutil.copyfile(os.path.join(root, "beach", "s5.json"), os.path.join(root, "s5.json")); st = Store(DEF, data); self.assertNotIn("s5.json", tree()); self.assertEqual(st.scan("s5")["profileKey"], home)
+        st.delete_profile(home); self.assertEqual(st.scan("s5")["id"], "s5"); st.delete_scan("s5"); self.assertFalse(os.path.exists(os.path.join(root, "beach"))); self.assertRaises(StoreError, st.scan, "../s2")
+        self.assertIn("data/scans/other/s3.json", zipfile.ZipFile(io.BytesIO(st.backup())).namelist()); shutil.rmtree(data)
     def test_backup(self):
         code, raw = self.call("/api/backup.zip"); self.assertEqual(code, 200); z = zipfile.ZipFile(io.BytesIO(raw)); names = z.namelist()
         self.assertTrue({"data/settings.json", "data/devices.json", "data/profiles/general.json"} <= set(names)); self.assertTrue(all(x.startswith("data/") and ".." not in x for x in names))

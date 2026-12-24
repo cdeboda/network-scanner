@@ -1,6 +1,12 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.7.0  (2026-12-23)
+-------------------------
+- Scans are kept in a folder for each profile, inside data\scans. Earlier scans
+  move there the first time this version starts. Renaming a profile renames its
+  folder. Versions before 1.7.0 can't see scans in these folders.
+
 1.6.2  (2026-12-23)
 -------------------------
 - UniFi Protect cameras and UniFi consoles have their own device types, also in

@@ -136,6 +136,7 @@ data                 Your profiles, settings, corrections and scans. Updates
                      take your setup with you.
                      Each profile is a file in data\profiles, named after the
                      profile. To rename one, change its name in Settings.
+                     Scans are in data\scans, in a folder for each profile.
 
 
 UPDATING

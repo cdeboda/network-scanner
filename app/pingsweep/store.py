@@ -1,4 +1,5 @@
 """Everything kept in the data folder: settings, profiles, corrections, scans."""
+import filecmp
 import io
 import json
 import os
@@ -57,6 +58,7 @@ class Store:
         for name in ("settings.json", "vendor_corrections.json"):
             if not os.path.exists(os.path.join(data, name)):
                 shutil.copyfile(os.path.join(defaults, name), os.path.join(data, name))
+        self._sort_scans("")  # scans from before 1.7.0, or put back from an older backup
 
     # --- settings ------------------------------------------------------------
     def settings(self):
@@ -252,6 +254,7 @@ class Store:
             if old and old.lower() != stem:
                 try:
                     os.replace(self._file(old), self._file(stem))
+                    self._sort_scans(self._folder_name(old))
                 except OSError:
                     pass  # open in another program: it is saved, and the next save tries again
             return key
@@ -289,49 +292,101 @@ class Store:
         return result
 
     # --- scans -----------------------------------------------------------------------
+    # Each profile's scans are in a folder named after its file. The profile a scan belongs to is
+    # still read from the scan itself, so a scan is found and shown properly in any folder.
+    @staticmethod
+    def _folder_name(stem):
+        return stem.rstrip(". ") or "other"  # Windows drops these endings from a folder's name
+
+    def _scan_files(self):
+        """[(scan id, path)] in all folders, oldest first. Each scan is listed once."""
+        found = {}
+        for folder in ("", *sorted(e.name for e in os.scandir(self.scans_dir) if e.is_dir())):
+            for name in os.listdir(os.path.join(self.scans_dir, folder)):
+                if name.endswith(".json"):
+                    found.setdefault(name[:-5], os.path.join(self.scans_dir, folder, name))
+        return sorted(found.items())
+
     def _scan_path(self, scan_id):
+        """Where a scan is, or None."""
         if not re.fullmatch(r"[\w\-]{1,60}", scan_id or ""):
             raise StoreError("That scan does not exist.")
-        return os.path.join(self.scans_dir, scan_id + ".json")
+        return dict(self._scan_files()).get(scan_id)
+
+    def _scan_home(self, record, files):
+        """The path a scan belongs at. files is from _profile_files."""
+        stem = files.get(record.get("profileKey")) or self._slug(str(record.get("profile") or "other"))
+        return os.path.join(self.scans_dir, self._folder_name(stem), record["id"] + ".json")
+
+    def _sort_scans(self, folder):
+        """Move the scans in one folder to the folders of their profiles. One that can't be moved stays usable."""
+        with self.lock:
+            source, files = os.path.join(self.scans_dir, folder), self._profile_files()
+            for name in sorted(os.listdir(source)) if os.path.isdir(source) else ():
+                path = os.path.join(source, name)
+                try:
+                    if not name.endswith(".json") or not os.path.isfile(path):
+                        continue
+                    home = self._scan_home(dict(read_json(path), id=name[:-5]), files)
+                    if os.path.normcase(home) == os.path.normcase(path):
+                        continue
+                    os.makedirs(os.path.dirname(home), exist_ok=True)
+                    if not os.path.exists(home):
+                        os.replace(path, home)
+                    elif filecmp.cmp(path, home, shallow=False):
+                        os.remove(path)
+                except (OSError, StoreError, TypeError, ValueError):
+                    continue
+            if folder:
+                self._drop_if_empty(source)
+
+    def _drop_if_empty(self, folder):
+        try:
+            if os.path.normcase(folder) != os.path.normcase(self.scans_dir):
+                os.rmdir(folder)
+        except OSError:
+            pass  # not empty
 
     def save_scan(self, record):
-        write_json(self._scan_path(record["id"]), record)
+        with self.lock:
+            write_json(self._scan_path(record["id"]) or self._scan_home(record, self._profile_files()), record)
 
     def scan(self, scan_id):
-        record = read_json(self._scan_path(scan_id))
+        with self.lock:
+            path = self._scan_path(scan_id)
+            record = read_json(path) if path else None
         if not record:
             raise StoreError("That scan does not exist.")
         return record
 
     def scans(self):
         found = []
-        for name in sorted(os.listdir(self.scans_dir), reverse=True):
-            if name.endswith(".json"):
+        with self.lock:
+            for _, path in reversed(self._scan_files()):
                 try:
-                    r = read_json(os.path.join(self.scans_dir, name))
+                    r = read_json(path)
                     found.append({k: r.get(k) for k in ("id", "profile", "profileKey", "building", "kind", "range",
                                                         "state", "started", "finished", "thorough")}
                                  | {"found": len(r["hosts"])})
-                except (StoreError, KeyError, TypeError):
+                except (StoreError, AttributeError, KeyError, TypeError):
                     continue
         return found
 
     def all_scans(self):
         """Every readable saved scan, oldest first."""
-        for name in sorted(os.listdir(self.scans_dir)):
-            if name.endswith(".json"):
-                try:
-                    record = read_json(os.path.join(self.scans_dir, name))
-                    if record["hosts"] is not None and record["started"]:
-                        yield record
-                except (StoreError, KeyError, TypeError):
-                    continue
+        for _, path in self._scan_files():
+            try:
+                record = read_json(path)
+                if record["hosts"] is not None and record["started"]:
+                    yield record
+            except (StoreError, KeyError, TypeError):
+                continue
 
     def delete_scan(self, scan_id):
-        try:
-            os.remove(self._scan_path(scan_id))
-        except FileNotFoundError:
-            pass
+        with self.lock:
+            while path := self._scan_path(scan_id):  # a copy may be in another folder too
+                os.remove(path)
+                self._drop_if_empty(os.path.dirname(path))
 
     def previous(self, record):
         """The newest earlier finished scan that covered the same addresses."""
