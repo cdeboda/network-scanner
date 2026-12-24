@@ -1,6 +1,30 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.11.0  (2026-12-23)
+--------------------
+- The location follows your network. When you move to another building with the
+  app open, the location changes to match when you return to the app. A location
+  you pick or a range you type is kept until you move again.
+- If your network belongs to a location in another profile, the Scan tab says so
+  and has a button to switch to it.
+- If your network changed just before you choose Start scan, the app asks which
+  location to scan.
+- "All" replaces "Both". It scans the location's whole block, or its
+  static and DHCP ranges together if no block is entered. It is chosen when the
+  app starts and when the location or profile changes.
+- "Custom" is now only for a range you type. It starts from the range on screen.
+- Settings has Global rules, your own device rules for every profile. "Make a
+  rule" on a device can save to them, instead of a copy in each profile.
+- Built-in rules shows each device type once, so renaming a type changes every
+  rule for it. The Extron switcher row lists every model it looks for.
+- Epson, Panasonic, Sharp, NEC and Sony devices that answer PJLink are now named
+  as projectors or displays, and HP and Epson devices that offer printing as
+  printers.
+- In Settings, Scan settings comes right after Profile.
+- Your computer's own address now counts when matching a location, so a location
+  is also found from a smaller network inside its DHCP range or whole block.
+
 1.10.0  (2026-12-23)
 --------------------
 - The app no longer comes with any one site's locations or device rules. New

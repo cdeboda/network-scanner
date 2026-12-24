@@ -80,7 +80,7 @@ class Rules(unittest.TestCase):
 class BuiltIn(unittest.TestCase):
     def test_listing(self):
         raw = json.load(open(os.path.join(DEF, "device_rules.json"), encoding="utf-8"))["rules"]; rows = CLS.listing()
-        self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 8)
+        self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 11)
         for r in raw:
             for w in r["words"]: self.assertRegex(w + " x", re.compile(r["match"], re.I) if not r["match"].endswith("$") or w[:5] == "Epson" else ".")
     def test_maker_and_profile(self):
@@ -90,6 +90,13 @@ class BuiltIn(unittest.TestCase):
         cr = dict(vendor="CRESTRON ELECTRONICS, INC."); self.assertEqual(t("general", hostname="ROOM-TP1-2", **cr), "Crestron AV equipment")
         self.assertEqual(t("example-campus", hostname="ROOM-SW1-2", **cr), "Crestron AV equipment")
         self.assertEqual([t(hostname=x, **cr) for x in ("DMTX-A1-6", "DMCSCL-A2-6", "G1-DGE100")], ["Crestron transmitter", "Crestron receiver", "Crestron graphics engine"])
+    def test_answers(self):
+        t = lambda v="", **k: CLS.device_type(host("1.1.1.1", vendor=v, **k))[0]; hp, ep = "HP Inc.", "Seiko Epson Corporation"
+        self.assertEqual([t(hp, ports=[9100]), t(hp, services="_ipp._tcp"), t("Hewlett Packard", ports=[9100, 445]), t(ep, ports=[9100]), t(ep, services="_ipp._tcp", ports=[80])], ["Printer"] * 5)
+        self.assertEqual([t(hp), t(hp, services="_ipp._tcp", ports=[445]), t(hp, services="_ipp._tcp", ports=[22]), t("Dell Inc.", ports=[9100])], ["PC or meeting-room computer"] * 4)
+        self.assertEqual([t(ep, pjlink=True), t(maker="EPSON", pjlink=True), t(ep, pjlink=True, ports=[9100])], ["Epson projector"] * 3); self.assertEqual(t(ep), "Epson projector or printer")
+        self.assertEqual({t(v, pjlink=True) for v in ("Panasonic Connect Co., Ltd.", "Sharp Corporation", "NEC Platforms, Ltd.", "Sony Corporation")} | {t(maker="NEC", pjlink=True)}, {"Projector or display"})
+        self.assertEqual([t("Sharp Corporation"), t("Samsung Electronics Co.,Ltd", pjlink=True), t("Crestron Electronics, Inc.", pjlink=True)], ["Display or consumer device"] * 2 + ["Crestron AV equipment"])
     def test_makers(self):
         t = lambda v, **k: CLS.device_type(host("1.1.1.1", vendor=v, **k))[0]
         for v, w in (("Motorola Mobility LLC, a Lenovo Company", "Phone"), ("SMART Technologies, Inc.", "Display"), ("FRONTIER SMART TECHNOLOGIES LTD", "Unknown"), ("Sony Interactive Entertainment Inc.", "PlayStation"),
@@ -366,6 +373,21 @@ class Web(unittest.TestCase):
         for k in (home, other): self.assertEqual(self.call("/api/profile/delete", {"key": k})[0], 200)
         self.assertEqual(files(), start); self.assertIn(st.settings()["activeProfile"], st.profiles())
         save("AV network", "example-campus"); self.assertIn("av-network", files()); self.assertIn("example-campus", st.profiles()); save("Example Campus AV", "example-campus"); self.assertIn("example-campus-av", files())
+    def test_global_rules(self):
+        r = rec([host("10.77.0.9", "00-14-22-0B-0A-01", hostname="STUDIO-CAM1"), host("10.77.0.10", "", ports=[9100])], rng="10.77.0.0/24", id="20261205-000000-001", profileKey="general"); self.app.store.save_scan(r)
+        kinds = lambda: [(h["type"], h["typeWhy"]) for h in json.loads(self.call("/api/scan/" + r["id"])[1])["hosts"]]; rule = {"field": "hostname", "contains": "studio", "type": "Studio camera"}; before = kinds()
+        self.assertEqual(json.loads(self.call("/api/global-rules", {"items": [rule]})[1]), [rule]); self.assertEqual(kinds()[0], ("Studio camera", "Your global rule")); self.assertEqual(json.loads(self.call("/api/state")[1])["globalRules"], [rule])
+        general = json.loads(self.call("/api/state")[1])["profiles"]["general"]; mine = lambda rules: self.call("/api/profile/save", {"key": "general", "profile": dict(general, rules=rules)})
+        mine([dict(rule, type="Mine")]); self.assertEqual(kinds()[0], ("Mine", "Your device rule")); mine([]); self.assertEqual(self.call("/api/global-rules", {"items": [{"contains": "x"}]})[0], 400); self.assertEqual(kinds()[0][0], "Studio camera")
+        self.call("/api/global-rules", {"items": []}); self.assertEqual(kinds(), before)
+        # a name given to one "Printer" rule counts for all of them
+        self.call("/api/settings", {"typeNames": {"printer": "Print device"}}); self.assertEqual(kinds()[1][0], "Print device"); self.call("/api/settings", {"typeNames": {}}); self.assertEqual(kinds(), before)
+    def test_location_here(self):
+        nic = lambda ip, bits: dict(ip=ip, first=n.ip_int(ip) >> (32 - bits) << (32 - bits), last=n.ip_int(ip) | (1 << (32 - bits)) - 1)
+        a = dict(name="A", static="10.40.8.0/24", dhcp="10.40.9.0-10.40.11.254", block="10.40.8.1-10.40.15.254"); b = dict(name="B", static="10.40.16.0/24", dhcp="", block=""); at = lambda *nics: n.location_here([a, b], list(nics))
+        self.assertEqual([at(nic(*x)) for x in (("10.40.8.20", 24), ("10.40.10.50", 24), ("10.40.13.9", 26), ("10.40.17.9", 21), ("10.40.17.9", 24), ("192.168.1.5", 24), ("10.99.0.1", 8))], ["A", "A", "A", "B", "", "", ""])
+        self.assertEqual(at(nic("192.168.1.5", 24), nic("10.40.16.7", 24)), "B"); self.assertEqual(at(), ""); self.assertEqual(n.location_here([dict(name="X", static="zz")], [nic("10.40.8.20", 24)]), "")
+        state = json.loads(self.call("/api/state")[1]); self.assertEqual({k: state[k] for k in ("adapters", "here")}, json.loads(self.call("/api/here")[1])); self.assertEqual(set(state["here"]), set(state["profiles"]))
     def test_no_site_in_app(self):
         """No real site's names or ranges in the app. The words to look for are private too, so they stay out of Git."""
         try:

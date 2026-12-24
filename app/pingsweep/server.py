@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import compare, export, osnet, workbook
-from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, merge, parse_ranges, rest_of_block, subtract
+from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, location_here, merge, parse_ranges, rest_of_block, subtract
 from .devices import Devices
 from .rules import Classifier, drop_program_names
 from .scanner import Scan
@@ -40,8 +40,8 @@ class App:
     # --- identification -------------------------------------------------------
     def identifier(self, profile_key):
         corrections = self.store.corrections()
-        rules = self.store.profiles().get(profile_key, {}).get("rules", [])
-        names = self.store.settings()["typeNames"]
+        rules = self.store.profiles().get(profile_key, {}).get("rules", []) + [dict(r, why="Your global rule") for r in self.store.global_rules()]
+        names = self.classifier.shared_names(self.store.settings()["typeNames"])
 
         def identify(host):
             drop_program_names(host)
@@ -231,10 +231,15 @@ class App:
 
     def state(self):
         live = self.live
-        return {"version": self.version, "settings": self.store.settings(), "scanDefaults": self.store.scan_defaults(), "profiles": self.store.profiles(),
-                "corrections": self.store.corrections(), "builtInRules": self.classifier.listing(), "vendors": self.vendors.info(),
-                "adapters": osnet.adapters(), "workbook": self.book_info(), "scans": self.store.scans(),
+        return {**self.here(), "version": self.version, "settings": self.store.settings(), "scanDefaults": self.store.scan_defaults(), "profiles": self.store.profiles(),
+                "corrections": self.store.corrections(), "globalRules": self.store.global_rules(), "builtInRules": self.classifier.listing(), "vendors": self.vendors.info(),
+                "workbook": self.book_info(), "scans": self.store.scans(),
                 "live": live.id if live and live.state == "running" else "", "dataFolder": self.data_dir}
+
+    def here(self):
+        """This computer's networks, and the location each profile has for them."""
+        nics = osnet.adapters()
+        return {"adapters": nics, "here": {key: location_here(p["buildings"], nics) for key, p in self.store.profiles().items()}}
 
     def about(self):
         """The parts of Settings > About that the page does not already have."""
@@ -308,6 +313,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"app": "ping-sweep", "folder": app.data_dir, "version": app.version})
         if path == "/api/state":
             return self._send(app.state())
+        if path == "/api/here":
+            return self._send(app.here())
         if path == "/api/about":
             return self._send(app.about())
         if path == "/api/live":
@@ -413,6 +420,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/profile/delete":
             app.store.delete_profile(body.get("key"))
             return self._send({"profiles": app.store.profiles(), "settings": app.store.settings()})
+        if path == "/api/global-rules":
+            return self._send(app.store.save_global_rules(body.get("items") or []))
         if path == "/api/corrections":
             return self._send(app.store.save_corrections(body.get("items") or []))
         if path == "/api/vendors/preview":

@@ -46,7 +46,7 @@ function ask(title, text, yes, no = "Cancel") {
   const box = $("#ask");
   return new Promise(done => {
     const end = value => { box.close(); done(value); };
-    box.oncancel = () => done(false);
+    box.oncancel = () => done(null);  // closed with Escape, so neither button
     box.replaceChildren(el("h2", {}, title), el("p", {}, text), el("div", { class: "buttons" },
       el("button", { onclick: () => end(false) }, no), el("button", { class: "primary", onclick: () => end(true) }, yes)));
     box.showModal();
@@ -91,37 +91,91 @@ function listProfiles() {
   $("#profile").value = S.settings.activeProfile;
 }
 function fillProfile(keepLocation = false) {
+  const was = kind();
+  keepTyped(() => pickBuilding(fillLocations(keepLocation) ? was : "block"), keepLocation);
+  lastHere = hereNow() || (keepLocation ? lastHere : "");
+}
+// Fills the location list. Returns whether the chosen location was kept.
+function fillLocations(keepLocation) {
   const chosen = $("#building").value;
   listProfiles();
   const nets = S.adapters.map(a => el("option", { value: "n:" + a.network }, `This computer's network (${a.network})`));
   $("#building").replaceChildren(...profile().buildings.map(b => el("option", { value: "b:" + b.name }, b.name)),
     ...nets, el("option", { value: "custom" }, "Other addresses"));
   // Start on the building this computer is plugged into, when the profile knows it.
-  const here = profile().buildings.find(b => S.adapters.some(a => overlaps(b.static, a) || overlaps(b.dhcp, a)));
-  if (keepLocation && $$("#building option").some(o => o.value === chosen)) $("#building").value = chosen;
-  else if (here) $("#building").value = "b:" + here.name;
+  const kept = keepLocation && $$("#building option").some(o => o.value === chosen);
+  if (kept) $("#building").value = chosen;
+  else if (hereNow()) $("#building").value = "b:" + hereNow();
   else if (!profile().buildings.length && nets.length) $("#building").value = nets[0].value;
+  if (!kept) matched = hereNow();
+  return kept;
+}
+/* ---------- the location this computer is at ---------- */
+let matched = "";     // the location that was selected to match the network, until another is picked
+let lastHere = "";    // where this computer was last, in this profile
+let switched = null;  // the last automatic change: { from, at }
+let starting = false; // Start scan was pressed, so the location must not change by itself
+const hereNow = () => S.here[S.settings.activeProfile] || "";
+function drawHere() {
+  const other = !hereNow() && Object.keys(S.profiles).find(k => k !== S.settings.activeProfile && S.here[k]);
+  fill($("#here"), other ? [el("span", {}, `You're on ${S.profiles[other].name}, ${S.here[other]}.`), el("button", { type: "button", onclick: tryDo(() => useProfile(other)) }, "Switch to it")]
+    : matched && $("#building").value === "b:" + matched && matched === hereNow() ? el("span", { class: "muted" }, "Selected to match your network.") : null);
+}
+// Asks which networks this computer is on now. Returns the new location if it moved, or "".
+async function moved() {
+  const before = JSON.stringify(S.adapters.map(a => a.network));
+  Object.assign(S, await api("/api/here"));
+  if (JSON.stringify(S.adapters.map(a => a.network)) !== before)
+    keepTyped(() => { if (!fillLocations(true)) pickBuilding(); });  // the network that was chosen is gone
+  drawHere(); checkRange();
+  const now = hereNow();
+  return now && now !== lastHere && "b:" + now !== $("#building").value ? now : "";
+}
+function goTo(name) {
+  const from = $("#building").selectedOptions[0]?.textContent;
+  $("#building").value = "b:" + name;
+  matched = lastHere = name;
   pickBuilding();
+  switched = { from, at: Date.now() };
 }
-function overlaps(text, adapter) {
-  return (text || "").split(/[,;\n]/).some(part => {
-    const ip = part.trim().match(/^\d+\.\d+\.\d+\.\d+/);
-    return ip && ipNumber(ip[0]) >= adapter.first && ipNumber(ip[0]) <= adapter.last;
-  });
+// A range typed by hand is never replaced.
+const typed = () => kind() === "custom" && $("#range").value.trim() && !Object.values(rangesHere()).includes($("#range").value);
+function keepTyped(change, keep = true) {
+  const own = keep && typed() && $("#range").value;
+  change();
+  if (own) { $("input[name=kind][value=custom]").checked = true; $("#range").value = own; }
 }
-function pickBuilding() {
-  const b = buildingOf();
-  const allow = { static: !!b?.static, dhcp: !!b?.dhcp, both: !!(b?.static && b?.dhcp), custom: true };
-  $$("input[name=kind]").forEach(i => i.disabled = !allow[i.value]);
-  $("#add-range").hidden = !b || allow.both;
+let looking = false;
+async function look() {
+  if (looking || starting || !S || document.hidden || scan?.state === "running") return;
+  looking = true;
+  try {
+    const name = await moved();
+    if (name && !starting && !typed() && scan?.state !== "running") goTo(name);
+  } catch { /* the app is closed, or busy: the next look will do */ } finally { looking = false; }
+}
+addEventListener("focus", look);
+document.addEventListener("visibilitychange", look);
+// The ranges the chosen location offers. One without a whole block uses its two other ranges together.
+function rangesHere() {
+  const b = buildingOf(), v = $("#building").value;
+  if (!b) return { block: v.startsWith("n:") ? v.slice(2) : "" };
+  return { static: b.static, dhcp: b.dhcp, block: b.block || (b.static && b.dhcp ? `${b.static}, ${b.dhcp}` : "") };
+}
+// Every location starts on its whole block, if it has one.
+function pickBuilding(first = "block") {
+  const b = buildingOf(), ranges = rangesHere();
+  $$("input[name=kind]").forEach(i => i.disabled = i.value !== "custom" && !ranges[i.value]);
+  $("#add-range").hidden = !b || !!(b.static && b.dhcp);
   if (b) $("#add-range").textContent = !b.static && !b.dhcp ? "Add ranges" : b.static ? "Add DHCP range" : "Add static range";
-  $(`input[name=kind][value=${allow.static ? "static" : allow.dhcp ? "dhcp" : "custom"}]`).checked = true;
+  const use = [first, "block", "static", "dhcp"].find(k => ranges[k]) || "custom";
+  $(`input[name=kind][value=${use}]`).checked = true;
+  if (use === "custom") $("#range").value = "";
   pickKind();
+  drawHere();
 }
 function pickKind() {
-  const b = buildingOf(), v = $("#building").value, k = kind();
-  if (b) $("#range").value = { static: b.static, dhcp: b.dhcp, both: `${b.static}, ${b.dhcp}`, custom: b.block || b.static }[k];
-  else $("#range").value = v.startsWith("n:") ? v.slice(2) : "";
+  if (kind() !== "custom") $("#range").value = rangesHere()[kind()];  // Custom starts from the range on screen
   checkRange();
 }
 let checkTimer;
@@ -143,17 +197,40 @@ function checkRange() {
     } catch (e) { show("", e.message); }
   }, 250);
 }
-$("#building").onchange = pickBuilding;
+$("#building").onchange = () => { matched = ""; pickBuilding(); };
 $$("input[name=kind]").forEach(i => i.onchange = pickKind);
 $("#range").oninput = () => { $("input[name=kind][value=custom]").checked = true; checkRange(); };
-$("#profile").onchange = tryDo(async e => {
-  S.settings = await api("/api/settings", { activeProfile: e.target.value });
+async function useProfile(key) {
+  S.settings = await api("/api/settings", { activeProfile: key });
+  switched = null;
   fillProfile();
   if (!$("#tab-devices").hidden) await showDevices();
-});
+}
+$("#profile").onchange = tryDo(e => useProfile(e.target.value));
 
 $("#scan-form").onsubmit = tryDo(async e => {
   e.preventDefault();
+  if (starting) return;
+  starting = true;
+  try { if (await checkPlace()) await startScan(); } finally { starting = false; }
+});
+// Asks which location to scan if the network changed and the screen did not show it yet, or only just did.
+async function checkPlace() {
+  const recent = switched && Date.now() - switched.at < 1500 ? switched.from : "";
+  switched = null;
+  let now = "";
+  try { now = await moved(); } catch { }  // starting the scan will report what is wrong
+  if (typed() || !(now || recent)) return true;
+  const shown = $("#building").selectedOptions[0].textContent, old = now ? shown : recent, next = now || shown;
+  const answer = await ask("Your network changed", `You had ${old} selected, and this computer is now on ${next}'s network.`, "Scan " + next, "Scan " + old);
+  if (answer === null) return false;
+  if (answer && now) goTo(now);
+  if (!answer && !now) { const o = $$("#building option").find(o => o.textContent === old); if (o) { $("#building").value = o.value; matched = ""; pickBuilding(); } }
+  lastHere = next;
+  switched = null;
+  return true;
+}
+async function startScan() {
   const b = buildingOf();
   const body = { range: $("#range").value, kind: kind(), building: b?.name || "", static: b?.static || "", dhcp: b?.dhcp || "",
     profileKey: S.settings.activeProfile };
@@ -165,7 +242,7 @@ $("#scan-form").onsubmit = tryDo(async e => {
     reply = await api("/api/scan/start", { ...body, confirmed: true });
   }
   follow(reply.id);
-});
+}
 $("#stop").onclick = tryDo(async () => { $("#stop").disabled = true; await api("/api/scan/stop", {}); });
 
 /* ---------- live scan ---------- */
@@ -545,23 +622,21 @@ function makeRule(h, inScan) {
       el("span", { class: "muted" }, labels[f]), el("span", {}, h[f])))),
     el("div", { class: "numbers" }, el("label", { class: "field" }, "Contains this text", text), el("label", { class: "field" }, "Then call it", type)),
     preview,
-    el("label", { class: "check" }, all, `Add it to all profiles, not only ${S.profiles[key].name}`),
+    el("label", { class: "check" }, all, "Make it a global rule, for every profile"),
     el("div", { class: "buttons" }, el("button", { onclick: () => box.close() }, "Cancel"), el("button", { class: "primary", onclick: tryIn(box, async () => {
       const rule = { field, contains: text.value.trim(), type: type.value.trim() };
       if (!rule.contains || !rule.type) throw new Error("Enter the text to look for and what to call the device.");
-      const keys = all.checked ? Object.keys(S.profiles) : [key];
-      const broken = keys.filter(k => S.profiles[k].problem);
-      if (broken.length) throw new Error(`The profile ${S.profiles[broken[0]].name} has a problem. Fix it in Settings first.`);
-      const same = r => r.field === rule.field && r.contains.toLowerCase() === rule.contains.toLowerCase();
-      for (const k of keys) {
-        const p = S.profiles[k];
-        // First in the list, so an older rule of yours does not hide the new one.
-        S.profiles = (await api("/api/profile/save", { key: k, profile: { ...p, rules: [rule, ...p.rules.filter(r => !same(r))] } })).profiles;
-      }
+      const p = S.profiles[key], same = r => r.field === rule.field && r.contains.toLowerCase() === rule.contains.toLowerCase();
+      if (p.problem && !all.checked) throw new Error(`The profile ${p.name} has a problem. Fix it in Settings first.`);
+      const others = p.rules.filter(r => !same(r));
+      // First in the list, so an older rule of yours does not hide the new one.
+      if (all.checked) S.globalRules = await api("/api/global-rules", { items: [rule, ...S.globalRules.filter(r => !same(r))] });
+      if (!all.checked || others.length < p.rules.length)
+        S.profiles = (await api("/api/profile/save", { key, profile: { ...p, rules: all.checked ? others : [rule, ...others] } })).profiles;
       box.close();
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       if (!$("#tab-devices").hidden) await showDevices();
-      say(`Saved the rule. You can change it under Settings, Profile.`);
+      say(`Saved the rule. You can change it under Settings, ${all.checked ? "Global rules" : "Profile"}.`);
     }) }, "Save rule")));
   draw(); box.showModal(); type.focus();
 }
@@ -797,7 +872,7 @@ function previewVendors(plan) {
   box.showModal();
 }
 /* The popup. Each section is redrawn on its own, so saving one never drops edits made in another. */
-const SECTIONS = { profile: () => drawProfile(), rules: () => drawRules(), vendors: () => drawVendors(), scan: () => drawScanSettings(), look: () => drawLook(), data: () => drawData(), about: () => drawAbout() };
+const SECTIONS = { profile: () => drawProfile(), scan: () => drawScanSettings(), global: () => drawGlobal(), rules: () => drawRules(), vendors: () => drawVendors(), look: () => drawLook(), data: () => drawData(), about: () => drawAbout() };
 const saved = {};
 let section = "profile";
 const contents = name => JSON.stringify($$("input:not([type=search]), select:not([data-pick])", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
@@ -899,7 +974,7 @@ function drawProfile() {
   pick.value = key;
   const name = el("input", { type: "text", value: p.name });
   const buildings = editor([{ key: "name", label: "Location" }, { key: "static", label: "Static range", hint: "192.168.1.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
-    { key: "block", label: "Whole block (for Custom)" }, { key: "note", label: "Note" }], p.buildings, "Add location");
+    { key: "block", label: "Whole block" }, { key: "note", label: "Note" }], p.buildings, "Add location");
   // The rest of the whole block after the static range. Only fills in boxes, so it can be checked before saving.
   const fillDhcp = tryDo(async () => {
     const rows = $$("tbody tr", buildings.node).map(tr => Object.fromEntries($$("[data-k]", tr).map(i => [i.dataset.k, i])))
@@ -913,12 +988,13 @@ function drawProfile() {
       + (left.length ? ` These need a static range and a whole block that includes it: ${left.join(", ")}.` : ""), done ? "ok" : "error");
   });
   const skip = el("input", { type: "text", value: p.skip || "", placeholder: "192.168.1.5, 192.168.1.20-192.168.1.30" });
-  const rules = editor([{ key: "field", label: "Look in", options: FIELDS }, { key: "contains", label: "For this text" }, { key: "type", label: "Then call it" }], p.rules, "Add device rule");
+  const rules = editor(RULE_COLUMNS, p.rules, "Add device rule");
   const store = async (saveKey, profileName) => {
-    const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: rules.read().filter(x => x.contains || x.type), skip: skip.value } });
+    const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: filledRules(rules.read()), skip: skip.value } });
     S.profiles = r.profiles;
     editing = r.key;
-    if (r.key === S.settings.activeProfile) fillProfile(true); else listProfiles();
+    Object.assign(S, await api("/api/here"));  // the ranges may have changed
+    if (r.key === S.settings.activeProfile) fillProfile(true); else { listProfiles(); drawHere(); }
     drawProfile();
   };
   fill($("#set-profile"), el("h2", {}, "Profile"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
@@ -929,49 +1005,69 @@ function drawProfile() {
     el("div", { class: "row" }, el("button", { type: "button", onclick: fillDhcp }, "Fill in empty DHCP ranges"),
       el("span", { class: "muted" }, "Uses the rest of each whole block after the static range. Check with IT that DHCP really uses it.")),
     el("h3", {}, "Addresses to skip"), el("label", { class: "field" }, "Scans with this profile never contact these addresses or ranges. Separate them with commas.", skip),
-    el("h3", {}, "Device rules"), el("p", { class: "muted" }, "Your rules are checked before the built-in ones, which are listed under Built-in rules."), rules.node,
+    el("h3", {}, "Device rules"), el("p", { class: "muted" }, "Rules for this profile only. They are checked first, before your global rules and the built-in ones."), rules.node,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => { await store(key, name.value); say("Saved the profile."); }) }, "Save profile"),
       el("button", { onclick: tryDo(async () => { await store("", name.value === p.name ? p.name + " copy" : name.value); say("Made a new profile. You are now editing it."); }) }, "Save as a new profile"),
       el("button", { class: "plain", onclick: tryDo(async () => {
         if (!await ask("Delete this profile?", `${p.name} and its ${plural(p.buildings.length, "location")} will be removed. Saved scans are kept.`, "Delete", "Keep it")) return;
         const r = await api("/api/profile/delete", { key });
-        S.profiles = r.profiles; S.settings = r.settings; inUse ? fillProfile() : listProfiles(); editing = S.settings.activeProfile; drawProfile(); say("Deleted the profile.");
+        S.profiles = r.profiles; S.settings = r.settings; Object.assign(S, await api("/api/here")); if (inUse) fillProfile(); else { listProfiles(); drawHere(); } editing = S.settings.activeProfile; drawProfile(); say("Deleted the profile.");
       }) }, "Delete profile")));
   drawn("profile");
 }
 
 // The rules that come with the app. Only the name each one gives can be changed, so matching and order stay reliable.
+const RULE_COLUMNS = [{ key: "field", label: "Look in", options: FIELDS }, { key: "contains", label: "For this text" }, { key: "type", label: "Then call it" }];
+const filledRules = rules => rules.filter(r => r.contains || r.type);
+function drawGlobal() {
+  const rules = editor(RULE_COLUMNS, S.globalRules, "Add global rule");
+  fill($("#set-global"), el("h2", {}, "Global rules"),
+    el("p", { class: "muted" }, "Your own rules for every profile, including ones you add later. They are kept when the app is updated."),
+    el("p", { class: "muted" }, "A profile's own device rules are checked first, then these, then the built-in rules."),
+    rules.node,
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
+      S.globalRules = await api("/api/global-rules", { items: filledRules(rules.read()) });
+      if (scan && scan.state !== "running") await openScan(scan.id, true);
+      drawGlobal(); say("Saved the global rules.");
+    }) }, "Save global rules")));
+  drawn("global");
+}
 function drawRules() {
   const names = S.settings.typeNames || {};
   const only = r => r.profiles.length ? `. Only in ${r.profiles.map(k => S.profiles[k]?.name || k).join(", ")}` : "";
-  const rows = S.builtInRules.map((r, i) => {
-    const input = el("input", { type: "text", maxlength: 100, "data-rule": r.id, value: names[r.id] || r.type, "aria-label": `Device type for ${r.words[0]}` });
-    const back = el("button", { type: "button", class: "plain", onclick: () => { input.value = r.type; mark(); } }, "Use original");
-    const original = el("div", { class: "muted" }, "Original: " + r.type);
-    const mark = () => { back.hidden = original.hidden = !input.value.trim() || input.value.trim() === r.type; };
+  // One row for each device type, however many rules lead to it.
+  const types = new Map();
+  S.builtInRules.forEach((r, i) => types.has(r.type) ? types.get(r.type).push({ ...r, place: i + 1 }) : types.set(r.type, [{ ...r, place: i + 1 }]));
+  const unique = list => [...new Set(list)];
+  const rows = [...types].map(([original, group]) => {
+    const r = { type: original, ids: group.map(x => x.id), words: unique(group.flatMap(x => x.words)), where: unique(group.map(x => x.where + only(x))).join(". Or: ") };
+    const input = el("input", { type: "text", maxlength: 100, "data-rule": r.ids[0], value: r.ids.map(id => names[id]).find(Boolean) || original, "aria-label": `Name for ${original}` });
+    const back = el("button", { type: "button", class: "plain", onclick: () => { input.value = original; mark(); } }, "Use original");
+    const was = el("div", { class: "muted" }, "Original: " + original);
+    const mark = () => { back.hidden = was.hidden = !input.value.trim() || input.value.trim() === original; };
     input.addEventListener("input", mark); mark();
-    const row = el("tr", {}, el("td", { class: "num" }, i + 1), el("td", { class: "long" }, r.words.join(", ")), el("td", { class: "long" }, r.where + only(r)), el("td", {}, input, original), el("td", {}, back));
+    const row = el("tr", {}, el("td", { class: "num" }, group.map(x => x.place).join(", ")), el("td", { class: "long" }, r.words.join(", ")), el("td", { class: "long" }, r.where), el("td", {}, input, was), el("td", {}, back));
     return { row, input, r };
   });
   const none = el("p", { class: "empty", hidden: true }, "No built-in rules match this search.");
   const search = el("input", { type: "search", placeholder: "Search the built-in rules", "aria-label": "Search the built-in rules", oninput: () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
-    rows.forEach(({ row, input, r }) => { const text = [...r.words, r.where, only(r), r.type, input.value].join(" ").toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
+    rows.forEach(({ row, input, r }) => { const text = [...r.words, r.where, r.type, input.value].join(" ").toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
     none.hidden = rows.some(x => !x.row.hidden);
   } });
   fill($("#set-rules"), el("h2", {}, "Built-in rules"),
-    el("p", { class: "muted" }, "Checked from top to bottom, and the first match decides the device type. Change what a rule calls a device here. Your changes apply to every profile and are kept when the app is updated."),
-    el("p", { class: "muted" }, "To look for different text, add your own rule under Profile. Your own rules are checked first."),
+    el("p", { class: "muted" }, "Checked in the order of the numbers, and the first match decides the device type. Change what a device type is called here. Your changes apply to every profile and are kept when the app is updated."),
+    el("p", { class: "muted" }, "To look for different text, add your own rule under Profile or Global rules. Your own rules are checked first."),
     el("div", { class: "toolbar" }, search, el("button", { class: "primary", onclick: tryDo(async () => {
       const kept = Object.fromEntries(Object.entries(names).filter(([id]) => !S.builtInRules.some(r => r.id === id)));
-      for (const { input, r } of rows) { const name = input.value.trim(); if (name && name !== r.type) kept[r.id] = name; }
+      for (const { input, r } of rows) { const name = input.value.trim(); if (name && name !== r.type) r.ids.forEach(id => kept[id] = name); }
       S.settings = await api("/api/settings", { typeNames: kept });
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       const find = search.value; drawRules();
       if (find) { const box = $("#set-rules [type=search]"); box.value = find; box.dispatchEvent(new Event("input")); }
       say("Saved the device types.");
     }) }, "Save device types")),
-    el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), el("tbody", {}, rows.map(x => x.row)))), none);
+    el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["Order", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), el("tbody", {}, rows.map(x => x.row)))), none);
   drawn("rules");
 }
 

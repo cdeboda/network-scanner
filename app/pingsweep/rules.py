@@ -21,7 +21,6 @@ def _rule(key, kind, why, test):
     return {"id": key, "type": kind, "why": why, "test": test}
 
 
-# Checked just before "Network equipment", which every TP-Link device would match.
 # Deco and Archer routers, access points and switches answer the same question, so they are left out.
 TPLINK_NETWORK = re.compile(r"^(?:TP-?Link[ _-]*)?(?:Deco|Archer|Omada|TL-|AXE?\d|BE\d|XE?\d|[MR]\d|RE\d|EAP\d|ER\d|SG\d|GXE?\d|GE\d)", re.I)
 SMART_HOME = _rule("tplink-smart-home", "Kasa or Tapo smart home device", "Answers as a Kasa or Tapo device",
@@ -29,6 +28,30 @@ SMART_HOME = _rule("tplink-smart-home", "Kasa or Tapo smart home device", "Answe
                                  and str(h.get("server") or "").startswith("SHIP"))
                    and not TPLINK_NETWORK.search(str(h.get("model") or ""))
                    and "tplinkdeco" not in str(h.get("cert") or "").lower())
+
+
+def _made_by(pattern):
+    made = re.compile(pattern, re.I)
+    return lambda h: any(made.search(str(h.get(f) or "")) for f in ("vendor", "maker"))
+
+
+_epson, _hp = _made_by(r"\bEpson\b"), _made_by(r"\bHewlett[ -]Packard\b(?! Enterprise)|^HP\b")
+_projects = _made_by(r"\bPanasonic\b|\bSharp\b|^NEC\b|^Sony\b")
+
+
+def _prints(h, p):
+    """Offers printing itself. A computer can announce a printer it shares, so those need more than that."""
+    return 9100 in p or re.search(r"_ipp|_printer|_pdl-datastream", str(h.get("services") or "")) and not p & {22, 445, 3389}
+
+
+# How a device answers, for makers whose name alone says little. Each is checked just before the rule named here.
+ANSWERS = (
+    ("epson-projector-or-printer", _rule("epson-pjlink", "Epson projector", "Epson that answers PJLink", lambda h, p: h.get("pjlink") and _epson(h))),
+    ("epson-projector-or-printer", _rule("maker-prints", "Printer", "Epson or HP that offers printing", lambda h, p: (_epson(h) or _hp(h)) and _prints(h, p))),
+    ("display-or-consumer-device", _rule("maker-pjlink", "Projector or display", "Panasonic, Sharp, NEC or Sony that answers PJLink", lambda h, p: h.get("pjlink") and _projects(h))),
+    # Every TP-Link device would match "Network equipment".
+    ("network-equipment", SMART_HOME),
+)
 # Clues that are only used when no rule recognized a name. VAGUE ones come after the
 # rules marked "last", which know no more than who made a part inside the device.
 FALLBACK = (
@@ -53,7 +76,8 @@ class Classifier:
                         for r in self.builtin}
         self.order = [r for r in self.builtin if not r.get("last")] + list(FALLBACK) \
             + [r for r in self.builtin if r.get("last")] + list(VAGUE)
-        self.order.insert(next(i for i, r in enumerate(self.order) if r["id"] == "network-equipment"), SMART_HOME)
+        for before, rule in ANSWERS:
+            self.order.insert(next(i for i, r in enumerate(self.order) if r["id"] == before), rule)
         self.brands = [(re.compile(b["match"], re.I), b["name"]) for b in builtin["brands"]]
 
     def device_type(self, host, user_rules=(), names={}, profile=""):
@@ -61,7 +85,7 @@ class Classifier:
         for rule in user_rules:
             fields = FIELDS if rule["field"] == "any" else (rule["field"],)
             if any(rule["contains"].lower() in str(host.get(f) or "").lower() for f in fields):
-                return rule["type"], "Your device rule"
+                return rule["type"], rule.get("why", "Your device rule")
         if host.get("typeOverride"):
             return host["typeOverride"], "Your manufacturer correction"
         ports = set(host.get("ports") or ())
@@ -85,6 +109,12 @@ class Classifier:
                 return "Matched the %s" % LABELS[field]
         return ""
 
+    def shared_names(self, names):
+        """The user's type names, by rule id, with each one given to every rule that has the same type."""
+        types = {r["id"]: r["type"] for r in self.order}
+        by_type = {types[key]: name for key, name in names.items() if key in types}
+        return {key: names.get(key) or by_type[kind] for key, kind in types.items() if kind in by_type}
+
     def listing(self):
         """The built-in rules in the order they are checked, for showing to the user."""
         rows = []
@@ -93,7 +123,7 @@ class Classifier:
             if rule.get("vendor"):
                 where += ", when the maker is " + rule["vendor"]
             if "test" in rule:
-                where = "Only when nothing above matches"
+                where = "How the device answers" if any(rule is r for _, r in ANSWERS) else "Only when nothing above matches"
             rows.append({"id": rule["id"], "type": rule["type"], "words": rule.get("words") or [rule["why"]],
                          "where": where, "profiles": rule.get("profiles", [])})
         return rows

@@ -29,12 +29,12 @@
 <main>
   <section id="tab-scan" role="tabpanel">
     <form id="scan-form" class="controls">
-      <div class="wide"><label class="field location">Location <select id="building"></select></label></div>
+      <div class="wide place"><label class="field location">Location <select id="building"></select></label><div id="here" role="status"></div></div>
       <fieldset class="field"><legend>Addresses</legend>
         <div class="kinds"><div id="kinds" class="segments">
+          <label><input type="radio" name="kind" value="block"><span>All</span></label>
           <label><input type="radio" name="kind" value="static"><span>Static</span></label>
           <label><input type="radio" name="kind" value="dhcp"><span>DHCP</span></label>
-          <label><input type="radio" name="kind" value="both"><span>Both</span></label>
           <label><input type="radio" name="kind" value="custom"><span>Custom</span></label>
         </div><button type="button" id="add-range" class="plain" hidden></button></div>
       </fieldset>
@@ -100,12 +100,12 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="settings-top"><h2 id="settings-title">Settings</h2><button id="close-settings" class="plain" aria-label="Close settings">✕</button></div>
   <div id="settings-nav">
-    <button data-set="profile">Profile</button><button data-set="rules">Built-in rules</button><button data-set="vendors">Manufacturers</button>
-    <button data-set="scan">Scan settings</button><button data-set="look">Appearance</button><button data-set="data">Backup</button><button data-set="about">About</button>
+    <button data-set="profile">Profile</button><button data-set="scan">Scan settings</button><button data-set="global">Global rules</button><button data-set="rules">Built-in rules</button><button data-set="vendors">Manufacturers</button>
+    <button data-set="look">Appearance</button><button data-set="data">Backup</button><button data-set="about">About</button>
   </div>
   <div id="settings-body">
     <div id="settings-message" role="status" hidden></div>
-    <div id="set-profile"></div><div id="set-rules"></div><div id="set-vendors"></div><div id="set-scan"></div><div id="set-look"></div><div id="set-data"></div><div id="set-about"></div>
+    <div id="set-profile"></div><div id="set-global"></div><div id="set-rules"></div><div id="set-vendors"></div><div id="set-scan"></div><div id="set-look"></div><div id="set-data"></div><div id="set-about"></div>
   </div>
 </dialog>
 <dialog id="device"></dialog>

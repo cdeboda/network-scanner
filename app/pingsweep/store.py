@@ -291,6 +291,18 @@ class Store:
         write_json(os.path.join(self.data, "vendor_corrections.json"), result)
         return result
 
+    # --- the user's rules for every profile -------------------------------------------
+    def global_rules(self):
+        return read_json(os.path.join(self.data, "global_rules.json"), [])
+
+    def save_global_rules(self, items):
+        try:
+            rules = [check_rule(r) for r in items]
+        except ValueError as error:
+            raise StoreError(str(error))
+        write_json(os.path.join(self.data, "global_rules.json"), rules)
+        return rules
+
     # --- scans -----------------------------------------------------------------------
     # Each profile's scans are in a folder named after its file. The profile a scan belongs to is
     # still read from the scan itself, so a scan is found and shown properly in any folder.

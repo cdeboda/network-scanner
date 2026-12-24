@@ -92,6 +92,28 @@ def rest_of_block(row):
     return range_text(subtract(block, whole))
 
 
+def location_here(locations, nics):
+    """The name of the location this computer is at, or ''. nics is osnet.adapters()."""
+    def ranges(location, *keys):
+        found = []
+        for key in keys:
+            try:
+                found += parse_ranges(location.get(key))
+            except RangeError:
+                pass
+        return found
+    own = [ip_int(nic["ip"]) for nic in nics]
+    for keys in (("static", "dhcp"), ("block",)):
+        for location in locations:
+            if any(contains(ranges(location, *keys), ip) for ip in own):
+                return location["name"]
+    # This computer can have an address that is in no range. A location that starts in its network
+    # is still a match, but not when there are several, as on a VPN that covers every building.
+    near = [location["name"] for location in locations
+            if any(nic["first"] <= first <= nic["last"] for first, _ in ranges(location, "static", "dhcp") for nic in nics)]
+    return near[0] if len(near) == 1 else ""
+
+
 def count(ranges):
     return sum(last - first + 1 for first, last in ranges)
 

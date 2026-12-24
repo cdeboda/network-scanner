@@ -22,17 +22,24 @@ SCANNING
    network you are connected to.
 2. Pick the location. The app starts on the one you are connected to when
    it recognizes the network.
-3. Choose Static, DHCP, Both or Custom, then Start scan.
+3. Choose All, Static, DHCP or Custom, then Start scan.
 
 A choice stays greyed out until that location has the range it needs. The link
 beside the choices, such as "Add DHCP range", opens Settings at the right box.
-Until then, use Custom. Custom starts with the location's whole block, if it
-has one in Settings.
 
-"Static" and "DHCP" labels come from the ranges you entered. A scan cannot tell
-how a device actually got its address.
+"All" is every address at the location, and is chosen when the app starts and
+when the location or profile changes. It scans the location's whole block, or
+its static and DHCP ranges together if Settings has no whole block for it.
+"Custom" is any range you type.
 
-At home or on any other network, switch the profile at the top right to
+"Static" and "DHCP" labels come from the ranges you entered. A device outside
+both has no label. A scan cannot tell how a device actually got its address.
+
+The location changes by itself when you connect to another location's network.
+If that location is in another profile, a button beside the list switches to it.
+A scan that is running is never changed.
+
+On a network that no profile has, switch the profile at the top right to
 General. It scans the network you are connected to.
 
 On your own network, addresses that stay silent are checked again automatically.
@@ -51,7 +58,7 @@ Columns with nothing in them are hidden. Tick one under Columns to keep it.
 
 "Make a rule" on a device uses something the scan found, such as the hostname
 or page title, to name every device like it. It lists the devices the rule
-covers before you save.
+covers before you save. Tick "Make it a global rule" to use it in every profile.
 
 
 ALL YOUR DEVICES
@@ -107,19 +114,21 @@ Profiles       Locations, ranges and your own device rules, one profile for each
                "Fill in empty DHCP ranges" uses the rest of each whole block
                after the static range. Check the result before you save.
                "Addresses to skip" lists addresses a scan never contacts.
-Built-in rules Every rule the app uses to name a device type, in the order they
-               are checked. You can change the name a rule gives. To look for
-               different text, add your own rule under Profile.
+Scan settings  Speed, waiting times and which ports to check. "Scan speed"
+               fills in the numbers for you, and "Reset to defaults" brings
+               back the original ones. Save to keep either. Point at the "?"
+               beside a setting for what it does and a suggested value.
+Global rules   Your own device rules for every profile. A profile's own rules are
+               checked first, then these, then the built-in ones.
+Built-in rules Every device type the app can name and what it looks for. You can
+               change the name of a type. To look for different text, add your
+               own rule under Profile or Global rules.
 Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
                would be added, renamed or removed, and which of your devices
                would change. Nothing changes until you choose Apply, and "Undo
                last update" goes back. This needs internet. Your MAC addresses
                are never sent anywhere.
                Your own corrections are kept separately and always win.
-Scan settings  Speed, waiting times and which ports to check. "Scan speed"
-               fills in the numbers for you, and "Reset to defaults" brings
-               back the original ones. Save to keep either. Point at the "?"
-               beside a setting for what it does and a suggested value.
 Appearance     Light, Dark or Use system setting.
 Backup         Saves everything in the data folder as one zip file. To use it,
                quit the app and extract the zip into the Network Scanner folder.

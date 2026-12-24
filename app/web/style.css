@@ -165,3 +165,6 @@ th.moving { opacity: .5; }
 th.drop-before { box-shadow: inset 3px 0 var(--accent); } th.drop-after { box-shadow: inset -3px 0 var(--accent); }
 #set-about pre { max-height: 340px; overflow: auto; margin: 8px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; white-space: pre-wrap; }
 #set-about dd { overflow-wrap: anywhere; } #set-about details { margin: 6px 0; } #set-about li { margin: 4px 0; }
+/* the note beside the location */
+.place { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 14px; }
+#here { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 35px; } #here:empty { display: none; }
