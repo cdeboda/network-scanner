@@ -1,6 +1,12 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.9.0  (2026-12-23)
+-------------------
+- Settings has an About section with the version, what is new in it, where your
+  data is kept, the readme and the full changelog. "Copy details" copies the
+  version and computer details.
+
 1.8.0  (2026-12-23)
 -------------------
 - "Export to Excel" on the Devices page saves every device in the profile, with

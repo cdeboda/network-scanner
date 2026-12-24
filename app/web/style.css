@@ -163,3 +163,5 @@ button.named { color: var(--text); }
 .reordering, .reordering * { cursor: grabbing !important; user-select: none; }
 th.moving { opacity: .5; }
 th.drop-before { box-shadow: inset 3px 0 var(--accent); } th.drop-after { box-shadow: inset -3px 0 var(--accent); }
+#set-about pre { max-height: 340px; overflow: auto; margin: 8px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; white-space: pre-wrap; }
+#set-about dd { overflow-wrap: anywhere; } #set-about details { margin: 6px 0; } #set-about li { margin: 4px 0; }

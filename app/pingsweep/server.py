@@ -236,6 +236,17 @@ class App:
                 "adapters": osnet.adapters(), "workbook": self.book_info(), "scans": self.store.scans(),
                 "live": live.id if live and live.state == "running" else "", "dataFolder": self.data_dir}
 
+    def about(self):
+        """The parts of Settings > About that the page does not already have."""
+        docs = {}
+        for name in ("README", "CHANGELOG"):
+            try:
+                with open(os.path.join(self.app_dir, "docs", name + ".txt"), encoding="utf-8") as handle:
+                    docs[name.lower()] = handle.read()
+            except OSError:
+                docs[name.lower()] = ""
+        return dict(docs, python="%d.%d.%d" % sys.version_info[:3], system=osnet.system_name())
+
 
 class Handler(BaseHTTPRequestHandler):
     app = None
@@ -297,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"app": "ping-sweep", "folder": app.data_dir, "version": app.version})
         if path == "/api/state":
             return self._send(app.state())
+        if path == "/api/about":
+            return self._send(app.about())
         if path == "/api/live":
             if not app.live:
                 raise StoreError("No scan is running.")

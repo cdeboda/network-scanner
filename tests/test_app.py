@@ -366,6 +366,9 @@ class Web(unittest.TestCase):
         for k in (home, other): self.assertEqual(self.call("/api/profile/delete", {"key": k})[0], 200)
         self.assertEqual(files(), start); self.assertIn(st.settings()["activeProfile"], st.profiles())
         save("AV network", "example-campus"); self.assertIn("av-network", files()); self.assertIn("example-campus", st.profiles()); save("Example Campus AV", "example-campus"); self.assertIn("example-campus-av", files())
+    def test_about(self):
+        about = json.loads(self.call("/api/about")[1]); version = open(os.path.join(os.path.dirname(DEF), "VERSION")).read().strip()
+        self.assertIn("NETWORK SCANNER", about["readme"]); self.assertRegex(about["changelog"], r"(?m)\A[^\d]*%s  \(.+\)$" % re.escape(version)); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"])
     def test_devices_export(self):
         r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
         self.app.store.save_scan(r); self.app.devices.add(r); known = json.loads(self.call("/api/devices?profile=general")[1]); mine = next(d for d in known if d["ip"] == "10.66.0.7")

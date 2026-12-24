@@ -216,3 +216,11 @@ def _add(found, ip, mask, mac, name):
     found.append({"ip": ip, "network": str(iface.network), "mac": mac, "name": name,
                   "first": int(iface.network.network_address),
                   "last": int(iface.network.broadcast_address)})
+
+
+def system_name():
+    """Such as "Windows 11 (build 26100)". Windows 11 still calls itself 10, so the build number decides."""
+    if not hasattr(sys, "getwindowsversion"):
+        return sys.platform
+    now = sys.getwindowsversion()
+    return "Windows %s (build %d)" % (11 if now.major == 10 and now.build >= 22000 else now.major, now.build)

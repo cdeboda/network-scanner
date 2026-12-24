@@ -797,7 +797,7 @@ function previewVendors(plan) {
   box.showModal();
 }
 /* The popup. Each section is redrawn on its own, so saving one never drops edits made in another. */
-const SECTIONS = { profile: () => drawProfile(), rules: () => drawRules(), vendors: () => drawVendors(), scan: () => drawScanSettings(), look: () => drawLook(), data: () => drawData() };
+const SECTIONS = { profile: () => drawProfile(), rules: () => drawRules(), vendors: () => drawVendors(), scan: () => drawScanSettings(), look: () => drawLook(), data: () => drawData(), about: () => drawAbout() };
 const saved = {};
 let section = "profile";
 const contents = name => JSON.stringify($$("input:not([type=search]), select:not([data-pick])", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
@@ -860,8 +860,31 @@ function drawData() {
     el("div", { class: "row" }, el("a", { class: "button", href: "/api/backup.zip" }, "Back up my data")),
     el("p", { class: "muted" }, "The file lists the devices on your networks, so keep it somewhere private."),
     el("h3", {}, "Using a backup"),
-    el("p", {}, "Quit the app, then extract the zip into the Network Scanner folder and replace the files there. This works on another computer too."),
-    el("h3", {}, "About"), el("p", { class: "muted" }, `Network Scanner ${S.version}. Your data is in ${S.dataFolder}`));
+    el("p", {}, "Quit the app, then extract the zip into the Network Scanner folder and replace the files there. This works on another computer too."));
+}
+async function drawAbout() {
+  const box = $("#set-about"), v = S.vendors;
+  let about;
+  try { about = await api("/api/about"); }
+  catch (e) { return fill(box, el("h2", {}, "About"), el("p", {}, `Network Scanner ${S.version}`), el("p", { class: "muted" }, e.message)); }
+  // The newest entry in the changelog: "1.8.0  (2026-12-23)", a line of dashes, then what changed.
+  const [, version, released, changes] = about.changelog.match(/^(\d[\d.]*) +\((.+)\)\r?\n-+\r?\n([^]*?)(?=\r?\n\r?\n\d|\s*$(?![^]))/m) || [];
+  const current = version === S.version;
+  const facts = [["Version", S.version], current && ["Released", /^\d{4}-\d\d-\d\d$/.test(released) ? new Date(released + "T12:00").toLocaleDateString([], { dateStyle: "long" }) : released],
+    ["Manufacturer list", `${v.date || "Unknown date"}, ${plural(v.count, "prefix", "prefixes")} (${v.source})`],
+    ["Saved", `${plural(S.scans.length, "scan")}, ${plural(Object.keys(S.profiles).length, "profile")}`],
+    ["Data folder", S.dataFolder], ["Computer", about.system], ["Python", about.python]].filter(Boolean);
+  const file = (title, text) => text && el("details", {}, el("summary", {}, title), el("pre", { tabindex: 0 }, text));
+  fill(box, el("h2", {}, "Network Scanner"),
+    el("p", { class: "muted" }, "Finds the devices on a network and shows what they are."),
+    el("dl", { class: "facts" }, facts.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)])),
+    el("div", { class: "row" }, el("button", { type: "button", onclick: () => copy(facts.map(f => f.join(": ")).join("\n"), "these details") }, "Copy details")),
+    current && el("h3", {}, "New in this version"),
+    current && el("ul", {}, changes.split(/^- /m).filter(t => t.trim()).map(t => el("li", {}, t.replace(/\s+/g, " ").trim()))),
+    file("Full changelog", about.changelog), file("Readme", about.readme),
+    el("h3", {}, "Privacy"),
+    el("p", {}, "The app runs only on this computer. Your scans, names and notes stay in the data folder. The only time it uses the internet is when you check for a new manufacturer list, and nothing about your devices is sent."),
+    el("p", { class: "muted" }, "Made with Python (Python Software Foundation) and openpyxl, which reads and writes Excel files."));
 }
 let editing = "";  // the profile being edited, which need not be the one in use
 function drawProfile() {

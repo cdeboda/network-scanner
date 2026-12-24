@@ -122,6 +122,8 @@ Scan settings  Speed, waiting times and which ports to check. "Scan speed"
 Appearance     Light, Dark or Use system setting.
 Backup         Saves everything in the data folder as one zip file. To use it,
                quit the app and extract the zip into the Network Scanner folder.
+About          The version, what is new in it, where your data is kept, this
+               readme and the full changelog.
 
 Drag a column edge to resize it, or double-click the edge to fit its contents.
 Drag a column heading sideways to move the column, or select it and press Shift
