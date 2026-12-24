@@ -74,7 +74,12 @@ def main():
     if server is None:
         print("Network Scanner could not find a free port on this computer.")
         return 1
-    app = Handler.app = App(APP, DATA, version)
+    try:
+        app = Handler.app = App(APP, DATA, version)
+    except PermissionError as error:
+        print("Network Scanner could not open its data folder, because another program is using it:\n  %s\n"
+              "Close programs that use the folder, then start Network Scanner again." % (error.filename or DATA))
+        return 1
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = "http://127.0.0.1:%d/" % port
     print("Network Scanner %s is running.\n\n  %s\n\nKeep this window open while you use it. "

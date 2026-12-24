@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import compare, export, osnet, workbook
+from .backups import Backups
 from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, location_here, merge, parse_ranges, rest_of_block, subtract
 from .devices import Devices
 from .rules import Classifier, drop_program_names
@@ -25,17 +26,48 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 class App:
     def __init__(self, app_dir, data_dir, version):
         self.app_dir, self.data_dir, self.version = app_dir, data_dir, version
-        defaults = os.path.join(app_dir, "defaults")
+        self.backups = Backups(os.path.join(os.path.dirname(data_dir), "backups"), data_dir)
+        self.closed = ""  # why the app can't be used right now
+        self.refreshing = False
+        self.lock = threading.Lock()
+        self.quit = threading.Event()
+        self.open_data()
+
+    def open_data(self):
+        """Read the data folder, at the start and after a backup is restored."""
+        data_dir, defaults = self.data_dir, os.path.join(self.app_dir, "defaults")
         self.store = Store(defaults, data_dir)
         self.vendors = Vendors(os.path.join(defaults, "vendors.tsv"), os.path.join(data_dir, "vendors.tsv"))
         self.classifier = Classifier(read_json(os.path.join(defaults, "device_rules.json")))
         self.devices = Devices(os.path.join(data_dir, "devices.json"), self.store.all_scans())
         self.live = None
-        self.refreshing = False
         self.book, self.book_stamp, self.book_error = None, None, ""
         self.vendor_status = ""
-        self.lock = threading.Lock()
-        self.quit = threading.Event()
+
+    # --- backups --------------------------------------------------------------
+    def restore(self, name):
+        def reopen():
+            self.open_data()
+            self.state()  # what the page needs first
+            self.known_devices(self.store.settings()["activeProfile"])
+
+        with self.lock:
+            if self.busy() or self.live and not self.live.filed.is_set():
+                raise StoreError("Wait until the scan is finished, then restore the backup.")
+            store, devices = self.store, self.devices
+            self.closed = "A backup is being restored. Try again in a moment."
+            try:
+                with store.lock, devices.lock:
+                    saved = self.backups.restore(name, store, reopen)
+            except OSError:  # today's data could not be put back yet, and will be at the next start
+                self.closed = "Your data could not be put back yet, because another program is using it. It is safe. " \
+                    "Quit Network Scanner, close programs that use its folder, then start it again."
+                raise StoreError(self.closed)
+            except BaseException:
+                self.closed = ""
+                raise
+            self.closed = ""
+        return {"saved": saved}
 
     # --- identification -------------------------------------------------------
     def identifier(self, profile_key):
@@ -311,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         if path == "/api/hello":
             return self._send({"app": "ping-sweep", "folder": app.data_dir, "version": app.version})
+        if app.closed and path.startswith("/api/"):
+            raise StoreError(app.closed)
         if path == "/api/state":
             return self._send(app.state())
         if path == "/api/here":
@@ -322,9 +356,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise StoreError("No scan is running.")
             since = query.get("since", "0")
             return self._send(app.live.snapshot(int(since) if since.isdigit() else 0))
-        if path == "/api/backup.zip":
-            return self._send(app.store.backup(), "application/zip",
-                              name=datetime.now().strftime("Network_Scanner_backup_%Y-%m-%d.zip"))
+        if path == "/api/backups":
+            return self._send(app.backups.list())
+        if path == "/api/backups/file":
+            return self._send(app.backups.read(query.get("name")), "application/zip", name=query["name"])
         if path == "/api/devices":
             return self._send(app.known_devices(query.get("profile", "")))
         if path == "/api/export/devices.xlsx":
@@ -391,6 +426,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"error": "Not allowed."}, status=403)
         raw = self.rfile.read(size)
         app, path = self.app, self.path
+        if app.closed and path != "/api/quit":
+            raise StoreError(app.closed)
+        if path == "/api/backups/add":
+            with app.lock:
+                return self._send({"name": app.backups.add(raw, unquote(self.headers.get("X-File-Name") or ""))})
         if path == "/api/workbook/upload":
             name = unquote(self.headers.get("X-File-Name") or "Master list")[:200]
             return self._send(app.set_book(data=raw, name=name))
@@ -399,6 +439,13 @@ class Handler(BaseHTTPRequestHandler):
             assert isinstance(body, dict)
         except (ValueError, AssertionError):
             raise StoreError("The app received a request it could not read.")
+        if path == "/api/backups/make":
+            return self._send({"name": app.backups.make(app.store)})
+        if path == "/api/backups/restore":
+            return self._send(app.restore(str(body.get("name") or "")))
+        if path == "/api/backups/delete":
+            app.backups.delete(str(body.get("name") or ""))
+            return self._send(app.backups.list())
         if path == "/api/scan/start":
             return self._send(app.start(body))
         if path == "/api/scan/stop":

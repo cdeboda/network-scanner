@@ -294,10 +294,85 @@ class ArpFirst(unittest.TestCase):
                 s = scanner.Scan({"range": "10.0.0.1"}, dict(conf, portList=[], extraCheck=on), lambda h: h); s.thread.start(); s.thread.join(30)
             self.assertEqual((s.state, stages), ("done", ["first"] + ["thorough"] * on))
 
+class Restore(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(); self.data = os.path.join(self.root, "data"); os.mkdir(self.data); self.app = App(APP, self.data, "t"); self.b = self.app.backups
+        self.app.store.save_scan(rec([host("10.0.0.5")], id="20261201-000000-001", profile="General", profileKey="general")); self.app.store.save_settings({"theme": "dark"}); self.app.devices._save(); self.first = self.tree(); self.name = self.b.make(self.app.store)
+        self.app.store.save_scan(rec([host("10.0.0.6")], id="20261202-000000-001", profile="General", profileKey="general")); self.app.store.save_settings({"theme": "light"}); self.app.store.save_global_rules([{"field": "any", "contains": "x", "type": "y"}]); self.now = self.tree()
+    def tearDown(self): shutil.rmtree(self.root)
+    def tree(self): return {os.path.relpath(os.path.join(d, x), self.data): open(os.path.join(d, x), "rb").read() for d, _, names in os.walk(self.data) for x in names}
+    def test_restore(self):
+        self.assertNotEqual(self.first, self.now); saved = self.app.restore(self.name)["saved"]; self.assertEqual(self.tree(), self.first); self.assertEqual(self.app.store.settings()["theme"], "dark"); self.assertEqual(len(self.app.store.scans()), 1)
+        self.assertEqual([(x["name"], x["before"], x["scans"], x["problem"]) for x in self.b.list()], [(saved, True, 2, ""), (self.name, False, 1, "")] if saved > self.name else self.b.list()); self.assertFalse(os.path.exists(self.b.work)); self.assertFalse(self.app.closed)
+        self.app.restore(saved); self.assertEqual(self.tree(), self.now)  # and back again
+    def test_stopped_anywhere(self):
+        """Stop at every rename. The next start must have all of the old data or all of the backup's, and lose nothing."""
+        real, ends = os.rename, set()
+        class Stop(BaseException): pass
+        for second in (None, 0, 1, 2, 3):  # also stop the clean-up itself
+            for step in range(60):
+                count = [0]
+                def stop(limit):
+                    count[0] = 0
+                    def go(a, b):
+                        if count[0] == limit: raise Stop()
+                        count[0] += 1; return real(a, b)
+                    return go
+                stopped = False
+                with mock.patch("os.rename", stop(step)):
+                    try: self.app.restore(self.name)
+                    except Stop: stopped = True
+                if second is not None and stopped:
+                    with mock.patch("os.rename", stop(second)):
+                        try: App(APP, self.data, "t")
+                        except Stop: pass
+                self.app = App(APP, self.data, "t"); self.b = self.app.backups; t = self.tree(); self.assertIn(t, (self.now, self.first)); ends.add(t == self.now); self.assertFalse(os.path.exists(self.b.work))
+                if not stopped: self.assertEqual(t, self.first)
+                for x in self.b.list():
+                    if x["before"]: self.last = x["name"]
+                if t == self.first: self.app.restore(self.last); self.assertEqual(self.tree(), self.now)
+                for x in self.b.list():
+                    if x["before"]: self.b.delete(x["name"])
+                if not stopped: break
+        self.assertEqual(ends, {True, False})
+    def test_file_in_use(self):
+        """Windows refuses to move a file another program has open."""
+        real = os.rename
+        for bad in ("devices.json", "scans", "settings.json"):
+            def busy(a, b):
+                if os.path.basename(a) == bad and os.path.dirname(a) == self.data: raise PermissionError(13, "in use")
+                return real(a, b)
+            with mock.patch("os.rename", busy), mock.patch("time.sleep"):
+                with self.assertRaisesRegex(StoreError, "left as it was: in use"): self.app.restore(self.name)
+            self.assertEqual(self.tree(), self.now); self.assertFalse(self.app.closed); self.assertEqual(self.app.store.settings()["theme"], "light")
+    def test_unsafe_or_damaged(self):
+        good = zipfile.ZipFile(os.path.join(self.b.folder, self.name)); items = {x: good.read(x) for x in good.namelist()}; before = len(self.b.list())
+        def pack(change):
+            out = io.BytesIO(); z = zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED); [z.writestr(k, v) for k, v in {**items, **change}.items() if v is not None]; z.close(); return out.getvalue()
+        bad = [b"not a zip", b"", pack({})[:-40], pack({"data/settings.json": None}), pack({"data/settings.json": b"{"}), pack({"data/settings.json": b"[]"}), pack({"data/global_rules.json": b"{}"}), pack({"data/profiles/general.json": None, "data/profiles/example-campus.json": None}),
+               pack({"data/../evil.json": b"{}"}), pack({"data/scans/../../evil.json": b"{}"}), pack({"data/c:evil.json": b"{}"}), pack({"data/..\\evil.json": b"{}"}), pack({"data/profiles/nul.json": b"{}"}), pack({"data/SETTINGS.json": b"{}"}), pack({"data//x.json": b"{}"})]
+        broken = pack({}); bad += [broken[:i] + bytes([broken[i] ^ 1]) + broken[i + 1:] for i in (broken.index(b"data/devices.json") + 6, broken.rindex(b"data/devices.json") + 6, broken.index(b"data/settings.json") + 30)]
+        for n, body in enumerate(bad):
+            with self.assertRaises(StoreError, msg=n): self.b.add(body, "x.zip")
+            self.assertEqual(self.tree(), self.now); self.assertFalse(os.path.exists(self.b.work))
+        self.assertEqual(len(self.b.list()), before); self.assertEqual(sorted(os.listdir(self.root)), ["backups", "data"])
+        name = self.b.add(pack({"data/run.exe": b"MZ", "elsewhere.json": b"{}"}), "../../My: backup.zip"); self.assertNotIn("/", name); self.app.restore(name); self.assertEqual(self.tree(), self.first)
+        self.assertEqual(self.b.add(items and open(os.path.join(self.b.folder, self.name), "rb").read(), "again.zip"), self.name)  # the same file is not kept twice
+        open(os.path.join(self.b.folder, "other.zip"), "wb").write(b"zz"); self.assertTrue([x for x in self.b.list() if x["name"] == "other.zip"][0]["problem"])
+        with self.assertRaises(StoreError): self.app.restore("other.zip")
+    def test_backup_that_does_not_open(self):
+        with mock.patch.object(self.app, "state", side_effect=[KeyError("x"), None]):
+            with self.assertRaisesRegex(StoreError, "left as it was"): self.app.restore(self.name)
+        self.assertEqual(self.tree(), self.now)
+    def test_not_during_a_scan(self):
+        self.app.refreshing = True
+        with self.assertRaisesRegex(StoreError, "scan is finished"): self.app.restore(self.name)
+        self.assertEqual(self.tree(), self.now)
+
 class Web(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = tempfile.mkdtemp(); Handler.app = cls.app = App(APP, cls.data, "t"); cls.srv = Server(("127.0.0.1", 0), Handler)
+        cls.data = os.path.join(tempfile.mkdtemp(), "data"); os.mkdir(cls.data); Handler.app = cls.app = App(APP, cls.data, "t"); cls.srv = Server(("127.0.0.1", 0), Handler)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start(); cls.base = "http://127.0.0.1:%d" % cls.srv.server_port
     def call(self, path, body=None, **head):
         q = urllib.request.Request(self.base + path, None if body is None else json.dumps(body).encode(), head if head else {"X-Ping-Sweep": "1"})
@@ -433,9 +508,11 @@ class Web(unittest.TestCase):
         st.delete_profile(home); self.assertEqual(st.scan("s5")["id"], "s5"); st.delete_scan("s5"); self.assertFalse(os.path.exists(os.path.join(root, "beach"))); self.assertRaises(StoreError, st.scan, "../s2")
         self.assertIn("data/scans/other/s3.json", zipfile.ZipFile(io.BytesIO(st.backup())).namelist()); shutil.rmtree(data)
     def test_backup(self):
-        code, raw = self.call("/api/backup.zip"); self.assertEqual(code, 200); z = zipfile.ZipFile(io.BytesIO(raw)); names = z.namelist()
+        name = json.loads(self.call("/api/backups/make", {})[1])["name"]; code, raw = self.call("/api/backups/file?name=" + name); self.assertEqual(code, 200); z = zipfile.ZipFile(io.BytesIO(raw)); names = z.namelist()
         self.assertTrue({"data/settings.json", "data/devices.json", "data/profiles/general.json"} <= set(names)); self.assertTrue(all(x.startswith("data/") and ".." not in x for x in names))
-        self.assertEqual(z.read("data/settings.json"), open(os.path.join(self.data, "settings.json"), "rb").read()); self.assertEqual(self.call("/api/backup.zip", Host="evil.example")[0], 403)
+        self.assertEqual(z.read("data/settings.json"), open(os.path.join(self.data, "settings.json"), "rb").read()); self.assertEqual(self.call("/api/backups/file?name=" + name, Host="evil.example")[0], 403)
+        for bad in ("..%2fdata%2fsettings.json", "nope.zip", ""): self.assertEqual(self.call("/api/backups/file?name=" + bad)[0], 400)
+        self.assertEqual(self.call("/api/backups/delete", {"name": "../data/settings.json"})[0], 400); self.assertEqual(json.loads(self.call("/api/backups/delete", {"name": name})[1]), [])
     def test_renamed_profile(self):
         """Scans stay together by profile key, whatever the profile is called now."""
         st = self.app.store

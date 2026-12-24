@@ -636,7 +636,7 @@ function makeRule(h, inScan) {
       box.close();
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       if (!$("#tab-devices").hidden) await showDevices();
-      say(`Saved the rule. You can change it under Settings, ${all.checked ? "Global rules" : "Profile"}.`);
+      say(`Saved the rule. You can change it under Settings, ${all.checked ? "Global rules" : "Profiles"}.`);
     }) }, "Save rule")));
   draw(); box.showModal(); type.focus();
 }
@@ -872,7 +872,7 @@ function previewVendors(plan) {
   box.showModal();
 }
 /* The popup. Each section is redrawn on its own, so saving one never drops edits made in another. */
-const SECTIONS = { profile: () => drawProfile(), scan: () => drawScanSettings(), global: () => drawGlobal(), rules: () => drawRules(), vendors: () => drawVendors(), look: () => drawLook(), data: () => drawData(), about: () => drawAbout() };
+const SECTIONS = { profile: () => drawProfile(), scan: () => drawScanSettings(), global: () => drawGlobal(), rules: () => drawRules(), vendors: () => drawVendors(), look: () => drawLook(), data: () => tryDo(drawData)(), about: () => drawAbout() };
 const saved = {};
 let section = "profile";
 const contents = name => JSON.stringify($$("input:not([type=search]), select:not([data-pick])", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
@@ -929,13 +929,51 @@ function drawLook() {
         S.settings = await api("/api/settings", { theme: value });
       }) }), label))));
 }
-function drawData() {
-  fill($("#set-data"), el("h2", {}, "Backup"),
+const fileSize = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`;
+async function drawData() {
+  const box = $("#set-data"), list = el("div");
+  const refresh = async rows => {
+    rows = rows || await api("/api/backups");
+    fill(list, !rows.length ? el("p", { class: "empty" }, "No backups yet.") : el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["Made", "Scans", "Size", "File", ""].map(t => el("th", {}, t)))),
+      el("tbody", {}, rows.map(b => el("tr", {},
+        el("td", {}, when(b.when), b.before ? el("div", { class: "muted" }, "Before a restore") : null), el("td", { class: "num" }, b.problem ? "" : b.scans), el("td", { class: "num" }, fileSize(b.size)),
+        el("td", { class: "long" }, b.name, b.problem ? el("div", { class: "hint warn" }, b.problem) : null),
+        el("td", { class: "actions" }, el("button", { type: "button", disabled: !!b.problem, onclick: tryDo(() => restore(b)) }, "Restore"),
+          el("a", { class: "button", href: "/api/backups/file?name=" + encodeURIComponent(b.name) }, "Download"),
+          el("button", { type: "button", class: "plain", onclick: tryDo(async () => {
+            if (!await ask("Delete this backup?", `${b.name} will be removed from the backups folder. This cannot be undone.`, "Delete", "Keep it")) return;
+            await refresh(await api("/api/backups/delete", { name: b.name })); say("Deleted the backup.");
+          }) }, "Delete"))))))));
+  };
+  const restore = async b => {
+    const lost = unsaved().length ? " Changes in Settings that you have not saved are lost too." : "";
+    if (!await ask("Restore this backup?", `Your profiles, rules, names, notes, settings and scans go back to how they were on ${when(b.when)}. Anything newer is removed. Your current data is backed up first, so you can undo this.${lost}`, "Restore")) return;
+    say("Restoring the backup.");
+    await api("/api/backups/restore", { name: b.name });
+    try { sessionStorage.setItem("restored", when(b.when)); } catch { }
+    location.reload();
+  };
+  const make = el("button", { type: "button", class: "primary", onclick: tryDo(async () => {
+    make.disabled = true;
+    try { await api("/api/backups/make", {}); await refresh(); say("Backed up your data."); } finally { make.disabled = false; }
+  }) }, "Back up now");
+  const file = el("input", { type: "file", accept: ".zip", hidden: true, onchange: tryDo(async e => {
+    const picked = e.target.files[0];
+    e.target.value = "";
+    if (!picked) return;
+    if (picked.size > 95e6) throw new Error("This file is too large to pick here. Copy it into the backups folder, then open this page again.");
+    const { name } = await api("/api/backups/add", await picked.arrayBuffer(), { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(picked.name) });
+    const rows = await api("/api/backups");
+    await refresh(rows); say(`${name} is in the list below.`);
+    await restore(rows.find(b => b.name === name));
+  }) });
+  fill(box, el("h2", {}, "Backup"),
     el("p", {}, "Saves your profiles, rules, corrections, device names and notes, settings and scans in one zip file. Your Excel list is not included."),
-    el("div", { class: "row" }, el("a", { class: "button", href: "/api/backup.zip" }, "Back up my data")),
-    el("p", { class: "muted" }, "The file lists the devices on your networks, so keep it somewhere private."),
-    el("h3", {}, "Using a backup"),
-    el("p", {}, "Quit the app, then extract the zip into the Network Scanner folder and replace the files there. This works on another computer too."));
+    el("div", { class: "row" }, make, el("button", { type: "button", onclick: () => file.click() }, "Restore from a file"), file),
+    el("h3", {}, "Your backups"), list,
+    el("p", { class: "muted" }, "These are in the backups folder, beside the data folder. They are on the same drive as the app, so download a copy to keep somewhere else. A backup lists the devices on your networks, so keep it private."));
+  await refresh();
 }
 async function drawAbout() {
   const box = $("#set-about"), v = S.vendors;
@@ -997,7 +1035,7 @@ function drawProfile() {
     if (r.key === S.settings.activeProfile) fillProfile(true); else { listProfiles(); drawHere(); }
     drawProfile();
   };
-  fill($("#set-profile"), el("h2", {}, "Profile"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
+  fill($("#set-profile"), el("h2", {}, "Profiles"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
     el("p", { class: "muted" }, "A profile holds one site's locations and their address ranges. Ranges can be a network (192.168.1.0/24), a span (192.168.2.0-192.168.7.254), or several separated by commas."),
     el("label", { class: "field", style: "max-width:340px;margin-bottom:12px" }, "Profile to edit", pick),
     el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
@@ -1035,29 +1073,29 @@ function drawGlobal() {
 function drawRules() {
   const names = S.settings.typeNames || {};
   const only = r => r.profiles.length ? `. Only in ${r.profiles.map(k => S.profiles[k]?.name || k).join(", ")}` : "";
-  // One row for each device type, however many rules lead to it.
+  // One name for each device type, with a line for every rule that leads to it.
   const types = new Map();
   S.builtInRules.forEach((r, i) => types.has(r.type) ? types.get(r.type).push({ ...r, place: i + 1 }) : types.set(r.type, [{ ...r, place: i + 1 }]));
-  const unique = list => [...new Set(list)];
   const rows = [...types].map(([original, group]) => {
-    const r = { type: original, ids: group.map(x => x.id), words: unique(group.flatMap(x => x.words)), where: unique(group.map(x => x.where + only(x))).join(". Or: ") };
+    const r = { type: original, ids: group.map(x => x.id), text: group.map(x => [...x.words, x.where + only(x)].join(" ")).join(" ") };
     const input = el("input", { type: "text", maxlength: 100, "data-rule": r.ids[0], value: r.ids.map(id => names[id]).find(Boolean) || original, "aria-label": `Name for ${original}` });
     const back = el("button", { type: "button", class: "plain", onclick: () => { input.value = original; mark(); } }, "Use original");
     const was = el("div", { class: "muted" }, "Original: " + original);
     const mark = () => { back.hidden = was.hidden = !input.value.trim() || input.value.trim() === original; };
     input.addEventListener("input", mark); mark();
-    const row = el("tr", {}, el("td", { class: "num" }, group.map(x => x.place).join(", ")), el("td", { class: "long" }, r.words.join(", ")), el("td", { class: "long" }, r.where), el("td", {}, input, was), el("td", {}, back));
+    const row = el("tbody", {}, group.map((x, i) => el("tr", {}, el("td", { class: "num" }, x.place), el("td", { class: "long" }, x.words.join(", ")), el("td", { class: "long" }, x.where + only(x)),
+      i ? null : [el("td", { rowspan: group.length }, input, was), el("td", { rowspan: group.length }, back)])));
     return { row, input, r };
   });
   const none = el("p", { class: "empty", hidden: true }, "No built-in rules match this search.");
   const search = el("input", { type: "search", placeholder: "Search the built-in rules", "aria-label": "Search the built-in rules", oninput: () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
-    rows.forEach(({ row, input, r }) => { const text = [...r.words, r.where, r.type, input.value].join(" ").toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
+    rows.forEach(({ row, input, r }) => { const text = [r.text, r.type, input.value].join(" ").toLowerCase(); row.hidden = !words.every(w => text.includes(w)); });
     none.hidden = rows.some(x => !x.row.hidden);
   } });
   fill($("#set-rules"), el("h2", {}, "Built-in rules"),
     el("p", { class: "muted" }, "Checked in the order of the numbers, and the first match decides the device type. Change what a device type is called here. Your changes apply to every profile and are kept when the app is updated."),
-    el("p", { class: "muted" }, "To look for different text, add your own rule under Profile or Global rules. Your own rules are checked first."),
+    el("p", { class: "muted" }, "To look for different text, add your own rule under Profiles or Global rules. Your own rules are checked first."),
     el("div", { class: "toolbar" }, search, el("button", { class: "primary", onclick: tryDo(async () => {
       const kept = Object.fromEntries(Object.entries(names).filter(([id]) => !S.builtInRules.some(r => r.id === id)));
       for (const { input, r } of rows) { const name = input.value.trim(); if (name && name !== r.type) r.ids.forEach(id => kept[id] = name); }
@@ -1067,7 +1105,7 @@ function drawRules() {
       if (find) { const box = $("#set-rules [type=search]"); box.value = find; box.dispatchEvent(new Event("input")); }
       say("Saved the device types.");
     }) }, "Save device types")),
-    el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["Order", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), el("tbody", {}, rows.map(x => x.row)))), none);
+    el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["Order", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), rows.map(x => x.row))), none);
   drawn("rules");
 }
 
@@ -1184,6 +1222,10 @@ $("#quit").onclick = tryDo(async () => {
 tryDo(async () => {
   S = await api("/api/state");
   fillProfile(); drawColumns(); openTab("scan");
+  try {
+    const restored = sessionStorage.getItem("restored");
+    if (restored) { sessionStorage.removeItem("restored"); say(`Restored the backup from ${restored}.`); }
+  } catch { }
   if (S.live) follow(S.live);
   else if (S.scans[0]) await openScan(S.scans[0].id);
 })();

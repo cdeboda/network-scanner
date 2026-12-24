@@ -122,7 +122,7 @@ Global rules   Your own device rules for every profile. A profile's own rules ar
                checked first, then these, then the built-in ones.
 Built-in rules Every device type the app can name and what it looks for. You can
                change the name of a type. To look for different text, add your
-               own rule under Profile or Global rules.
+               own rule under Profiles or Global rules.
 Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
                would be added, renamed or removed, and which of your devices
                would change. Nothing changes until you choose Apply, and "Undo
@@ -130,8 +130,11 @@ Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
                are never sent anywhere.
                Your own corrections are kept separately and always win.
 Appearance     Light, Dark or Use system setting.
-Backup         Saves everything in the data folder as one zip file. To use it,
-               quit the app and extract the zip into the Network Scanner folder.
+Backup         "Back up now" saves everything in the data folder as one zip file
+               in the backups folder, and lists the backups you have. "Restore"
+               goes back to one, after backing up your current data. "Restore
+               from a file" is for a backup from somewhere else, such as another
+               computer. Download important backups to another drive.
 About          The version, what is new in it, where your data is kept, this
                readme and the full changelog.
 
@@ -154,7 +157,7 @@ data                 Your profiles, settings, corrections and scans. Updates
                      Each profile is a file in data\profiles, named after the
                      profile. To rename one, change its name in Settings.
                      Scans are in data\scans, in a folder for each profile.
-
+backups              Your backups, once you make one. Updates never touch it.
 
 UPDATING
 --------

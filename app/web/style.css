@@ -141,6 +141,7 @@ table.sized { table-layout: fixed; }
 .sized th button { overflow: hidden; text-overflow: ellipsis; }
 .sized .long { max-width: none; }
 .rules td { padding: 7px 10px; } .rules input { min-width: 250px; } .rules .muted { font-size: 13px; }
+.rules tbody tr { background: none; } .rules tbody:nth-child(odd) { background: var(--row); } .rules tbody td { border: 0; } .rules tbody + tbody { border-top: 1px solid var(--line); }
 
 /* tips beside the scan settings */
 .field > .with-tip { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -168,3 +169,5 @@ th.drop-before { box-shadow: inset 3px 0 var(--accent); } th.drop-after { box-sh
 /* the note beside the location */
 .place { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 14px; }
 #here { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 35px; } #here:empty { display: none; }
+#set-data .actions { white-space: nowrap; } #set-data .actions > * + * { margin-left: 6px; } #set-data td { vertical-align: middle; } #set-data td.long { min-width: 200px; } #set-data .table-wrap { margin-bottom: 12px; }
+#set-data .actions a { background: var(--card); color: inherit; border: 1px solid var(--line); padding: 6px 12px; font-weight: 400; } #set-data .actions a:hover { background: var(--soft); }

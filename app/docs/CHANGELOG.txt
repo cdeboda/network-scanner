@@ -1,6 +1,15 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.12.0  (2026-12-23)
+--------------------
+- Settings, Backup lists your backups and can restore, download and delete them.
+  They are kept in a backups folder beside the data folder. Restoring backs up
+  your current data first. "Restore from a file" uses a backup from elsewhere.
+- Built-in rules shows each rule on its own line again, so you can see what each
+  one looks for and where. Rules for the same device type still share one name.
+- The Profile section of Settings is now called Profiles.
+
 1.11.0  (2026-12-23)
 --------------------
 - The location follows your network. When you move to another building with the
