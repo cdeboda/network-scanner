@@ -130,7 +130,7 @@ function checkRange() {
   checkTimer = setTimeout(async () => {
     const text = $("#range").value.trim();
     const show = (info, warning = "") => { $("#hint").textContent = info; $("#hint-warn").textContent = warning; };
-    if (!text) return show("Type a network such as 10.40.8.0/24, or a range such as 10.40.8.10-10.40.8.254.");
+    if (!text) return show("Type a network such as 192.168.1.0/24, or a range such as 192.168.1.10-192.168.1.254.");
     try {
       const r = await api("/api/check?range=" + encodeURIComponent(text) + "&profile=" + encodeURIComponent(S.settings.activeProfile));
       if (text !== $("#range").value.trim()) return;
@@ -898,7 +898,7 @@ function drawProfile() {
   }) }, profileOptions());
   pick.value = key;
   const name = el("input", { type: "text", value: p.name });
-  const buildings = editor([{ key: "name", label: "Location" }, { key: "static", label: "Static range", hint: "10.40.8.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
+  const buildings = editor([{ key: "name", label: "Location" }, { key: "static", label: "Static range", hint: "192.168.1.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
     { key: "block", label: "Whole block (for Custom)" }, { key: "note", label: "Note" }], p.buildings, "Add location");
   // The rest of the whole block after the static range. Only fills in boxes, so it can be checked before saving.
   const fillDhcp = tryDo(async () => {
@@ -912,7 +912,7 @@ function drawProfile() {
     say((done ? `Filled in ${plural(done, "DHCP range")}. Check them, then save the profile.` : "No DHCP range could be filled in.")
       + (left.length ? ` These need a static range and a whole block that includes it: ${left.join(", ")}.` : ""), done ? "ok" : "error");
   });
-  const skip = el("input", { type: "text", value: p.skip || "", placeholder: "10.40.8.5, 10.40.8.20-10.40.8.30" });
+  const skip = el("input", { type: "text", value: p.skip || "", placeholder: "192.168.1.5, 192.168.1.20-192.168.1.30" });
   const rules = editor([{ key: "field", label: "Look in", options: FIELDS }, { key: "contains", label: "For this text" }, { key: "type", label: "Then call it" }], p.rules, "Add device rule");
   const store = async (saveKey, profileName) => {
     const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: rules.read().filter(x => x.contains || x.type), skip: skip.value } });
@@ -922,7 +922,7 @@ function drawProfile() {
     drawProfile();
   };
   fill($("#set-profile"), el("h2", {}, "Profile"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
-    el("p", { class: "muted" }, "A profile holds one site's locations and their address ranges. Ranges can be a network (10.40.8.0/24), a span (10.40.9.0-10.40.15.254), or several separated by commas."),
+    el("p", { class: "muted" }, "A profile holds one site's locations and their address ranges. Ranges can be a network (192.168.1.0/24), a span (192.168.2.0-192.168.7.254), or several separated by commas."),
     el("label", { class: "field", style: "max-width:340px;margin-bottom:12px" }, "Profile to edit", pick),
     el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
     el("label", { class: "field", style: "max-width:340px" }, "Profile name", name), el("h3", {}, "Locations"), buildings.node,

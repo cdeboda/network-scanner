@@ -87,7 +87,7 @@ class BuiltIn(unittest.TestCase):
         t = lambda profile="", **k: CLS.device_type(host("1.1.1.1", **k), (), {}, profile)[0]
         self.assertEqual(t(vendor="Seiko Epson Corporation", hostname="CC-D1-PROJ"), "Epson projector"); self.assertEqual(t(hostname="CC-D1-PROJ"), "Unknown")
         self.assertEqual(t(vendor="Extron Electronics", hostname="CC-D1-SW6"), "Extron AV switcher"); self.assertEqual(t(vendor="NETGEAR", hostname="CC-D1-SW6"), "Network equipment")
-        cr = dict(vendor="CRESTRON ELECTRONICS, INC."); self.assertEqual(t("example-campus", hostname="ROOM-TP1-2", **cr), "Crestron touchpanel"); self.assertEqual(t("general", hostname="ROOM-TP1-2", **cr), "Crestron AV equipment")
+        cr = dict(vendor="CRESTRON ELECTRONICS, INC."); self.assertEqual(t("general", hostname="ROOM-TP1-2", **cr), "Crestron AV equipment")
         self.assertEqual(t("example-campus", hostname="ROOM-SW1-2", **cr), "Crestron AV equipment")
         self.assertEqual([t(hostname=x, **cr) for x in ("DMTX-A1-6", "DMCSCL-A2-6", "G1-DGE100")], ["Crestron transmitter", "Crestron receiver", "Crestron graphics engine"])
     def test_makers(self):
@@ -366,6 +366,17 @@ class Web(unittest.TestCase):
         for k in (home, other): self.assertEqual(self.call("/api/profile/delete", {"key": k})[0], 200)
         self.assertEqual(files(), start); self.assertIn(st.settings()["activeProfile"], st.profiles())
         save("AV network", "example-campus"); self.assertIn("av-network", files()); self.assertIn("example-campus", st.profiles()); save("Example Campus AV", "example-campus"); self.assertIn("example-campus-av", files())
+    def test_no_site_in_app(self):
+        """No real site's names or ranges in the app. The words to look for are private too, so they stay out of Git."""
+        try:
+            with open(os.path.join(HERE, "private_words.txt"), encoding="utf-8") as handle: words = handle.read().strip()
+        except FileNotFoundError: words = r"10\.40\.|Example Campus"
+        for folder, dirs, names in os.walk(APP):
+            dirs[:] = [d for d in dirs if d not in ("lib", "__pycache__")]
+            for name in names:
+                if name == "vendors.tsv": continue
+                with open(os.path.join(folder, name), encoding="utf-8") as handle: self.assertNotRegex(name + handle.read(), words)
+        self.assertEqual(os.listdir(os.path.join(DEF, "profiles")), ["general.json"])
     def test_about(self):
         about = json.loads(self.call("/api/about")[1]); version = open(os.path.join(os.path.dirname(DEF), "VERSION")).read().strip()
         self.assertIn("NETWORK SCANNER", about["readme"]); self.assertRegex(about["changelog"], r"(?m)\A[^\d]*%s  \(.+\)$" % re.escape(version)); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"])
@@ -383,7 +394,7 @@ class Web(unittest.TestCase):
         self.assertEqual(rest("10.40.8.0/24", "10.40.8.1-10.40.15.254"), "10.40.9.0-10.40.15.254"); self.assertEqual(rest("10.50.32.0/24", "10.50.32.0/21"), "10.50.33.0-10.50.39.254")
         self.assertEqual(rest("10.40.10.0/24", "10.40.8.1-10.40.15.254"), "10.40.8.1-10.40.9.255, 10.40.11.0-10.40.15.254"); self.assertEqual(rest("10.1.1.10-50", "10.1.1.0/24"), "10.1.1.1-10.1.1.9, 10.1.1.51-10.1.1.254")
         self.assertEqual([rest(*x) for x in (("", "10.40.8.0/21"), ("10.40.8.0/24", ""), ("10.9.0.0/24", "10.40.8.0/21"), ("zz", "10.40.8.0/21"), ("10.40.8.0/24", "10.40.8.0/24"))], [""] * 5)
-        for b in json.load(open(os.path.join(DEF, "profiles", "example-campus.json")))["buildings"]: self.assertTrue(rest(b["static"], b["block"]), b["name"])
+        for b in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "profiles", "example-campus.json")))["buildings"]: self.assertTrue(rest(b["static"], b["block"]), b["name"])
     def test_scan_folders(self):
         """Scans sit in their profile's folder, move with it, and are found wherever they are."""
         data = tempfile.mkdtemp(); st = Store(DEF, data); root = os.path.join(data, "scans"); prof = lambda name, key="": st.save_profile(key, {"name": name})

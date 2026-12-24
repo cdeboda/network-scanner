@@ -100,9 +100,10 @@ SETTINGS
 Open Settings with the cog at the top right. Each section has its own Save
 button, and the app asks before closing if something is not saved.
 
-Profiles       Locations, ranges and your own device rules. Example Campus is
-               one profile. Add others for other sites. "Profile to edit" picks
-               which one you are changing, not which one you scan with.
+Profiles       Locations, ranges and your own device rules, one profile for each
+               site. The app comes with an empty one named General. "Profile to
+               edit" picks which one you are changing, not which one you scan
+               with.
                "Fill in empty DHCP ranges" uses the rest of each whole block
                after the static range. Check the result before you save.
                "Addresses to skip" lists addresses a scan never contacts.

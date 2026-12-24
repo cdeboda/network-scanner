@@ -1,6 +1,13 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.10.0  (2026-12-23)
+--------------------
+- The app no longer comes with any one site's locations or device rules. New
+  installs start with an empty profile named General. Your own profiles stay as
+  they are in the data folder.
+- Example addresses and file names are general ones.
+
 1.9.0  (2026-12-23)
 -------------------
 - Settings has an About section with the version, what is new in it, where your
@@ -104,7 +111,7 @@ NETWORK SCANNER CHANGELOG
 -------------------------
 - Better device types from hostnames: Crestron transmitters, receivers and
   graphics engines, Epson projectors named PROJ, and Extron switchers named SW4
-  or SW6. In the Example Campus profile, ROOM-CS, ROOM-TP and ROOM-DG names too.
+  or SW6.
 - Recognizes many more makers: home routers, phones, TVs, audio, headsets,
   watches, robot vacuums, garage doors, control systems, assistive listening,
   and more computers.
@@ -170,10 +177,9 @@ NETWORK SCANNER CHANGELOG
 
 1.0.0  (2026-12-21)
 -------------------
-First version. Replaces two older scripts.
+First version. Replaces the two earlier PingSweep scripts.
 
-- One app for every site. Example Campus is a profile with the 12 buildings from
-  the old script.
+- One app for every site, with a profile for each.
 - Results appear in the app as they are found, with search, filters, sorting
   and a choice of columns. Export to Excel or CSV.
 - Scans static, DHCP, both or any custom range. DHCP ranges start blank.

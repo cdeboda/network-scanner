@@ -20,7 +20,7 @@ def int_ip(value):
 def parse_range(text):
     """Return (first, last) host integers for one range.
 
-    Accepts 10.40.8.0/24, 10.40.8.10-10.40.8.254, 10.40.8.10-254 or 10.40.8.10.
+    Accepts 192.168.1.0/24, 192.168.1.10-192.168.1.254, 192.168.1.10-254 or 192.168.1.10.
     """
     text = (text or "").strip().replace("\u2013", "-").replace("\u2014", "-")
     text = re.sub(r"\s+", "", text)
@@ -42,8 +42,8 @@ def parse_range(text):
             first = last = ip_int(text)
     except ValueError:
         raise RangeError(
-            '"%s" is not a valid range. Use a form such as 10.40.8.0/24 or '
-            "10.40.8.10-10.40.8.254." % text)
+            '"%s" is not a valid range. Use a form such as 192.168.1.0/24 or '
+            "192.168.1.10-192.168.1.254." % text)
     if last < first:
         raise RangeError('"%s" ends before it starts.' % text)
     return first, last
@@ -85,7 +85,7 @@ def rest_of_block(row):
         static, block = parse_ranges(row.get("static")), parse_ranges(row.get("block"))
     except RangeError:
         return ""
-    # 10.40.8.0/24 is .1 to .254. Its two outer addresses belong to it too, so the rest starts at 10.40.9.0.
+    # 192.168.1.0/24 is .1 to .254. Its two outer addresses belong to it too, so the rest starts at 192.168.2.0.
     whole = [(a - (a % 256 == 1), b + (b % 256 == 254)) for a, b in static]
     if not any(a <= d and b >= c for a, b in block for c, d in whole):
         return ""  # nothing entered, or the two have nothing to do with each other

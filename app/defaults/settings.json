@@ -1,5 +1,5 @@
 {
-  "activeProfile": "example-campus",
+  "activeProfile": "general",
   "workers": 64,
   "pingTimeout": 900,
   "pingAttempts": 2,
