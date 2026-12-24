@@ -366,6 +366,21 @@ class Web(unittest.TestCase):
         for k in (home, other): self.assertEqual(self.call("/api/profile/delete", {"key": k})[0], 200)
         self.assertEqual(files(), start); self.assertIn(st.settings()["activeProfile"], st.profiles())
         save("AV network", "example-campus"); self.assertIn("av-network", files()); self.assertIn("example-campus", st.profiles()); save("Example Campus AV", "example-campus"); self.assertIn("example-campus-av", files())
+    def test_devices_export(self):
+        r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
+        self.app.store.save_scan(r); self.app.devices.add(r); known = json.loads(self.call("/api/devices?profile=general")[1]); mine = next(d for d in known if d["ip"] == "10.66.0.7")
+        self.call("/api/device", {"id": mine["id"], "name": "My iPad", "note": ""}); get = lambda: load_workbook(io.BytesIO(self.call("/api/export/devices.xlsx?profile=general")[1]))
+        book = get(); rows = [x for x in book["Devices"].iter_rows(values_only=True)]; self.assertEqual(rows[0][:4], ("IP", "My Name", "MAC Address", "MAC Manufacturer")); self.assertEqual(len(rows), len(known) + 1)
+        ips = [x[0] for x in rows[1:] if x[0].startswith("10.66.")]; self.assertEqual(ips, ["10.66.0.5", "10.66.0.7", "10.66.0.9"]); row = next(x for x in rows if x[0] == "10.66.0.9"); self.assertIn("=cmd|x", row); self.assertEqual(row[-1], "2026-12-21 10:00:00")
+        self.assertTrue(all(c.data_type != "f" for line in book["Devices"].iter_rows() for c in line))
+        self.call("/api/settings", {"hideRandom": True}); book = get(); self.call("/api/settings", {"hideRandom": False}); self.assertEqual([x[0] for x in book["Devices"].iter_rows(values_only=True) if x[0].startswith("10.66.")], ["10.66.0.7", "10.66.0.9"])
+        self.assertIn("Left out", [x[0] for x in book["About this list"].iter_rows(values_only=True)]); self.assertEqual(self.call("/api/export/devices.xlsx?profile=nope")[0], 200)
+    def test_rest_of_block(self):
+        rest = lambda static, block: json.loads(self.call("/api/profile/rest", {"rows": [{"static": static, "block": block}]})[1])[0]
+        self.assertEqual(rest("10.40.8.0/24", "10.40.8.1-10.40.15.254"), "10.40.9.0-10.40.15.254"); self.assertEqual(rest("10.50.32.0/24", "10.50.32.0/21"), "10.50.33.0-10.50.39.254")
+        self.assertEqual(rest("10.40.10.0/24", "10.40.8.1-10.40.15.254"), "10.40.8.1-10.40.9.255, 10.40.11.0-10.40.15.254"); self.assertEqual(rest("10.1.1.10-50", "10.1.1.0/24"), "10.1.1.1-10.1.1.9, 10.1.1.51-10.1.1.254")
+        self.assertEqual([rest(*x) for x in (("", "10.40.8.0/21"), ("10.40.8.0/24", ""), ("10.9.0.0/24", "10.40.8.0/21"), ("zz", "10.40.8.0/21"), ("10.40.8.0/24", "10.40.8.0/24"))], [""] * 5)
+        for b in json.load(open(os.path.join(DEF, "profiles", "example-campus.json")))["buildings"]: self.assertTrue(rest(b["static"], b["block"]), b["name"])
     def test_scan_folders(self):
         """Scans sit in their profile's folder, move with it, and are found wherever they are."""
         data = tempfile.mkdtemp(); st = Store(DEF, data); root = os.path.join(data, "scans"); prof = lambda name, key="": st.save_profile(key, {"name": name})

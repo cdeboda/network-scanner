@@ -26,8 +26,8 @@ SCANNING
 
 A choice stays greyed out until that location has the range it needs. The link
 beside the choices, such as "Add DHCP range", opens Settings at the right box.
-Until then, use Custom. For most locations Custom starts with the whole block
-from the old script, which has not been confirmed.
+Until then, use Custom. Custom starts with the location's whole block, if it
+has one in Settings.
 
 "Static" and "DHCP" labels come from the ranges you entered. A scan cannot tell
 how a device actually got its address.
@@ -63,6 +63,9 @@ Sort by "Last seen, oldest first" to find devices that have gone quiet.
 Phones and tablets often use a made-up MAC address and change it, so one can be
 listed several times. "Hide randomized MACs" leaves them out, except any with a
 name or notes. They are still scanned and saved.
+
+"Export to Excel" saves every device in the profile, with your names, notes and
+dates. It leaves out randomized MACs only while they are hidden.
 
 Names and notes follow a device by its MAC address, even when its IP changes.
 When the MAC cannot be read (another network), they stay with the IP address.
@@ -100,6 +103,8 @@ button, and the app asks before closing if something is not saved.
 Profiles       Locations, ranges and your own device rules. Example Campus is
                one profile. Add others for other sites. "Profile to edit" picks
                which one you are changing, not which one you scan with.
+               "Fill in empty DHCP ranges" uses the rest of each whole block
+               after the static range. Check the result before you save.
                "Addresses to skip" lists addresses a scan never contacts.
 Built-in rules Every rule the app uses to name a device type, in the order they
                are checked. You can change the name a rule gives. To look for

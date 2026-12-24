@@ -79,6 +79,19 @@ def subtract(ranges, skip):
     return left
 
 
+def rest_of_block(row):
+    """What is left of a location's whole block after its static range, for its DHCP range."""
+    try:
+        static, block = parse_ranges(row.get("static")), parse_ranges(row.get("block"))
+    except RangeError:
+        return ""
+    # 10.40.8.0/24 is .1 to .254. Its two outer addresses belong to it too, so the rest starts at 10.40.9.0.
+    whole = [(a - (a % 256 == 1), b + (b % 256 == 254)) for a, b in static]
+    if not any(a <= d and b >= c for a, b in block for c, d in whole):
+        return ""  # nothing entered, or the two have nothing to do with each other
+    return range_text(subtract(block, whole))
+
+
 def count(ranges):
     return sum(last - first + 1 for first, last in ranges)
 

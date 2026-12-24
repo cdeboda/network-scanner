@@ -1,6 +1,9 @@
 """Excel and CSV exports."""
 import csv
 import io
+from datetime import datetime
+
+from .netutil import ip_int
 
 COLUMNS = (("ip", "IP"), ("myName", "My Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("model", "Model"), ("hostname", "Hostname"),
            ("announced", "Announced Name"),
@@ -66,6 +69,25 @@ def scan_xlsx(record):
              ("Finished", record["finished"].replace("T", " ")), ("Devices found", len(record["hosts"])),
              ("Result", {"done": "Complete", "cancelled": "Stopped early"}.get(record["state"], "Ended with an error"))]
     _sheet(book, "About this scan", ["Item", "Value"], about + [("Note", n) for n in record["notes"]], False)
+    return _save(book)
+
+
+KNOWN_COLUMNS = (("ip", "IP"), ("myName", "My Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("model", "Model"),
+                 ("hostname", "Hostname"), ("announced", "Announced Name"), ("type", "Device Type"), ("range", "Static or DHCP"),
+                 ("web", "Web Page"), ("note", "My Notes"), ("firstSeen", "First Seen"), ("lastSeen", "Last Seen"))
+
+
+def devices_xlsx(devices, profile, left_out):
+    """Every known device of a profile, by address. left_out is how many hidden ones are missing."""
+    from openpyxl import Workbook
+    book = Workbook()
+    rows = [dict(d, ip=", ".join(d["ips"]), firstSeen=d["firstSeen"].replace("T", " "), lastSeen=d["lastSeen"].replace("T", " "))
+            for d in sorted(devices, key=lambda d: ip_int(d["ip"]))]
+    _sheet(book, "Devices", [label for _, label in KNOWN_COLUMNS], [[r.get(key) for key, _ in KNOWN_COLUMNS] for r in rows], True)
+    about = [("Profile", profile), ("Exported", datetime.now().strftime("%Y-%m-%d %H:%M")), ("Devices", len(rows))]
+    if left_out:
+        about.append(("Left out", "%d with a randomized MAC address, because these are hidden on the Devices page" % left_out))
+    _sheet(book, "About this list", ["Item", "Value"], about, False)
     return _save(book)
 
 

@@ -128,7 +128,7 @@ let checkTimer;
 function checkRange() {
   clearTimeout(checkTimer);
   checkTimer = setTimeout(async () => {
-    const text = $("#range").value.trim(), b = buildingOf();
+    const text = $("#range").value.trim();
     const show = (info, warning = "") => { $("#hint").textContent = info; $("#hint-warn").textContent = warning; };
     if (!text) return show("Type a network such as 10.40.8.0/24, or a range such as 10.40.8.10-10.40.8.254.");
     try {
@@ -139,7 +139,6 @@ function checkRange() {
       if (r.connected === "yes") info.push(`This computer is on this network (${r.adapterIp}), so MAC addresses are available.`);
       else warnings.push(r.connected === "part" ? "This computer is on only part of this range. MAC addresses will be missing for the rest."
         : "This computer is not on this network, so MAC addresses and manufacturers will be missing. Connect to that network to get them.");
-      if (b && kind() === "custom" && b.block && text === b.block) warnings.push("This whole block is taken from your old script and is not confirmed.");
       show(info.join(" "), warnings.join(" "));
     } catch (e) { show("", e.message); }
   }, 250);
@@ -611,6 +610,8 @@ async function showDevices() {
 function drawDevices() {
   const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), { key, dir } = knownSort;
   $("#devices-hide").checked = S.settings.hideRandom;
+  $("#devices-export").disabled = !known.length;
+  $("#devices-export").title = `Every device in this profile, with your names, notes and dates${S.settings.hideRandom ? ", except the hidden ones" : ""}. A search or filter does not change it.`;
   const listed = S.settings.hideRandom ? known.filter(d => d.myName || d.note || d.vendor !== "Private or randomized MAC") : known;
   fillFilter($("#devices-maker"), "All manufacturers", listed.map(maker));
   const rows = listed.filter(d => {
@@ -648,6 +649,7 @@ function drawDevices() {
   sizable($("table", box), "devices", cols.map(c => c[0]));
 }
 $("#devices-search").oninput = $("#devices-maker").onchange = drawDevices;
+$("#devices-export").onclick = () => location.href = "/api/export/devices.xlsx?profile=" + encodeURIComponent(S.settings.activeProfile);
 $("#devices-hide").onchange = tryDo(async e => {
   S.settings.hideRandom = e.target.checked; drawDevices();
   await api("/api/settings", { hideRandom: S.settings.hideRandom });
@@ -875,6 +877,18 @@ function drawProfile() {
   const name = el("input", { type: "text", value: p.name });
   const buildings = editor([{ key: "name", label: "Location" }, { key: "static", label: "Static range", hint: "10.40.8.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
     { key: "block", label: "Whole block (for Custom)" }, { key: "note", label: "Note" }], p.buildings, "Add location");
+  // The rest of the whole block after the static range. Only fills in boxes, so it can be checked before saving.
+  const fillDhcp = tryDo(async () => {
+    const rows = $$("tbody tr", buildings.node).map(tr => Object.fromEntries($$("[data-k]", tr).map(i => [i.dataset.k, i])))
+      .filter(r => r.name.value.trim() && !r.dhcp.value.trim());
+    if (!rows.length) return say("Every location already has a DHCP range.");
+    const found = await api("/api/profile/rest", { rows: rows.map(r => ({ static: r.static.value, block: r.block.value })) });
+    rows.forEach((r, i) => { if (found[i]) r.dhcp.value = found[i]; });
+    markUnsaved();
+    const left = rows.filter((r, i) => !found[i]).map(r => r.name.value.trim()), done = rows.length - left.length;
+    say((done ? `Filled in ${plural(done, "DHCP range")}. Check them, then save the profile.` : "No DHCP range could be filled in.")
+      + (left.length ? ` These need a static range and a whole block that includes it: ${left.join(", ")}.` : ""), done ? "ok" : "error");
+  });
   const skip = el("input", { type: "text", value: p.skip || "", placeholder: "10.40.8.5, 10.40.8.20-10.40.8.30" });
   const rules = editor([{ key: "field", label: "Look in", options: FIELDS }, { key: "contains", label: "For this text" }, { key: "type", label: "Then call it" }], p.rules, "Add device rule");
   const store = async (saveKey, profileName) => {
@@ -889,6 +903,8 @@ function drawProfile() {
     el("label", { class: "field", style: "max-width:340px;margin-bottom:12px" }, "Profile to edit", pick),
     el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
     el("label", { class: "field", style: "max-width:340px" }, "Profile name", name), el("h3", {}, "Locations"), buildings.node,
+    el("div", { class: "row" }, el("button", { type: "button", onclick: fillDhcp }, "Fill in empty DHCP ranges"),
+      el("span", { class: "muted" }, "Uses the rest of each whole block after the static range. Check with IT that DHCP really uses it.")),
     el("h3", {}, "Addresses to skip"), el("label", { class: "field" }, "Scans with this profile never contact these addresses or ranges. Separate them with commas.", skip),
     el("h3", {}, "Device rules"), el("p", { class: "muted" }, "Your rules are checked before the built-in ones, which are listed under Built-in rules."), rules.node,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => { await store(key, name.value); say("Saved the profile."); }) }, "Save profile"),

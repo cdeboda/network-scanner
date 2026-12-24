@@ -10,12 +10,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import compare, export, osnet, workbook
-from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, merge, parse_ranges, subtract
+from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, merge, parse_ranges, rest_of_block, subtract
 from .devices import Devices
 from .rules import Classifier, drop_program_names
 from .scanner import Scan
 from .store import Store, StoreError, read_json
-from .vendors import UpdateError, Vendors
+from .vendors import RANDOM, UpdateError, Vendors
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -307,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
                               name=datetime.now().strftime("Network_Scanner_backup_%Y-%m-%d.zip"))
         if path == "/api/devices":
             return self._send(app.known_devices(query.get("profile", "")))
+        if path == "/api/export/devices.xlsx":
+            return self._export_devices(query.get("profile", ""))
         if path == "/api/vendors/changes.csv":
             return self._send(app.vendors.changes_csv(query.get("token")), "text/csv; charset=utf-8",
                               name="Vendor_list_changes.csv")
@@ -340,6 +342,14 @@ class Handler(BaseHTTPRequestHandler):
             theme = theme if theme in ("light", "dark") else "system"
             body = body.replace(b'<html lang="en"', b'<html lang="en" data-choice="%s"' % theme.encode(), 1)
         self._send(body, kind)
+
+    def _export_devices(self, profile_key):
+        app, every = self.app, self.app.known_devices(profile_key)
+        shown = [d for d in every if d["myName"] or d["note"] or d["vendor"] != RANDOM] if app.store.settings()["hideRandom"] else every
+        name = app.store.profiles().get(profile_key, {}).get("name", "")
+        place = re.sub(r"[^\w\- ]+", "", name).strip().replace(" ", "_")
+        self._send(export.devices_xlsx(shown, name, len(every) - len(shown)), XLSX,
+                   name="%sDevices_%s.xlsx" % (place + "_" if place else "", datetime.now().strftime("%Y-%m-%d")))
 
     def _export(self, scan_id, what):
         record = self.app.record(scan_id)
@@ -382,6 +392,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(app.set_book(path=str(body.get("path") or "")))
         if path == "/api/settings":
             return self._send(app.store.save_settings(body))
+        if path == "/api/profile/rest":
+            return self._send([rest_of_block(r) for r in body.get("rows") or [] if isinstance(r, dict)])
         if path == "/api/profile/save":
             key = app.store.save_profile(body.get("key"), body.get("profile") or {})
             return self._send({"key": key, "profiles": app.store.profiles()})

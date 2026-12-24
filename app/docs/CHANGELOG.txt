@@ -1,6 +1,15 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.8.0  (2026-12-23)
+-------------------
+- "Export to Excel" on the Devices page saves every device in the profile, with
+  your names, notes, and first and last seen dates.
+- "Fill in empty DHCP ranges" in a profile's settings uses the rest of each whole
+  block after the static range. Nothing is saved until you save the profile.
+- Choosing Custom no longer shows a note about the whole block coming from the old
+  script.
+
 1.7.0  (2026-12-23)
 -------------------------
 - Scans are kept in a folder for each profile, inside data\scans. Earlier scans
