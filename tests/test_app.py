@@ -489,7 +489,9 @@ class Web(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(DEF, "profiles")), ["general.json"])
     def test_about(self):
         about = json.loads(self.call("/api/about")[1]); version = open(os.path.join(os.path.dirname(DEF), "VERSION")).read().strip()
-        self.assertIn("NETWORK SCANNER", about["readme"]); self.assertRegex(about["changelog"], r"(?m)\A[^\d]*%s  \(.+\)$" % re.escape(version)); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"])
+        self.assertIn("NETWORK SCANNER", about["readme"]); self.assertRegex(about["changelog"], r"(?m)\A[^\d]*%s  \(.+\)$" % re.escape(version)); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"]); self.assertEqual(about["app"], APP); self.assertRegex(about["openpyxl"], r"^3\."); self.assertFalse(about["canOpen"])
+        self.assertEqual(self.call("/api/open-data", {})[0], 400)
+        with mock.patch("os.startfile", create=True) as start: self.assertEqual(self.call("/api/open-data", {"path": "C:/Windows"})[0], 200); start.assert_called_once_with(self.data)
     def test_devices_export(self):
         r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
         self.app.store.save_scan(r); self.app.devices.add(r); known = json.loads(self.call("/api/devices?profile=general")[1]); mine = next(d for d in known if d["ip"] == "10.66.0.7")
@@ -537,6 +539,9 @@ class Web(unittest.TestCase):
         page = lambda: self.call("/")[1].split(b">")[1]
         self.assertIn(b'data-choice="system"', page()); self.assertEqual(self.call("/api/settings", {"theme": "x"})[0], 400)
         self.assertEqual(self.call("/api/settings", {"theme": "dark"})[0], 200); self.assertIn(b'data-choice="dark"', page())
+        self.assertIn(b'data-color="default" data-size="default"', page()); self.assertEqual([self.call("/api/settings", x)[0] for x in ({"themeColor": '"><script>'}, {"textSize": 3}, {"themeColor": "blue", "textSize": "xlarge"})], [400, 400, 200])
+        self.assertEqual([self.call("/api/settings", {"gettingStarted": x})[0] for x in ("no", "hide", "auto")], [400, 200, 200])
+        self.assertIn(b'data-choice="dark" data-color="blue" data-size="xlarge"', page()); self.call("/api/settings", {"themeColor": "default", "textSize": "default"})
         self.assertEqual(json.loads(self.call("/api/settings", {"typeNames": {"printer": "  My  printer ", "x": " "}})[1])["typeNames"], {"printer": "My printer"}); self.call("/api/settings", {"typeNames": {}})
         got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
         self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})

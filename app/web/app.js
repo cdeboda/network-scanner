@@ -34,12 +34,18 @@ async function api(path, body, extra) {
   if (!reply.ok) throw new Error(data.error || "Something went wrong.");
   return data;
 }
-function say(text, kind = "ok") {
+// A mention such as "Settings, Global rules" becomes a link to that section. find() returns the part of it to outline.
+function linked(text, find) {
+  const names = Object.values(SECTION_NAMES).join("|");
+  return text.split(new RegExp(`(Settings, (?:${names}))(?![a-z])`)).map((part, i) => i % 2 === 0 ? part
+    : el("button", { type: "button", class: "link", onclick: () => goSettings(Object.keys(SECTION_NAMES).find(k => part === "Settings, " + SECTION_NAMES[k]), find) }, part));
+}
+function say(text, kind = "ok", find) {
   const box = $($("#settings").open ? "#settings-message" : "#message");
   box.className = kind; box.hidden = false;
-  box.replaceChildren(el("span", {}, text), el("button", { class: "plain", "aria-label": "Dismiss", onclick: () => box.hidden = true }, "\u2715"));
+  box.replaceChildren(el("span", {}, linked(text, find)), el("button", { class: "plain", "aria-label": "Dismiss", onclick: () => box.hidden = true }, "\u2715"));
   clearTimeout(say.timer);
-  if (kind === "ok") say.timer = setTimeout(() => box.hidden = true, 6000);
+  if (kind === "ok") say.timer = setTimeout(() => box.hidden = true, $(".link", box) ? 12000 : 6000);
 }
 const tryDo = work => async (...args) => { try { await work(...args); } catch (e) { say(e.message, "error"); } };
 function ask(title, text, yes, no = "Cancel") {
@@ -71,10 +77,38 @@ async function copy(text, what) {
   catch { say("The browser did not allow copying.", "error"); }
 }
 
+/* ---------- getting started ---------- */
+// Shown until there is a saved scan, and then until the app is next opened, so the last steps can still be read.
+let setupSeen = false;
+function drawSetup() {
+  const box = $("#setup"), choice = S.settings.gettingStarted, scanned = S.scans.length > 0;
+  setupSeen = choice === "show" || choice !== "hide" && (setupSeen || !scanned);
+  box.hidden = !setupSeen;
+  if (!setupSeen) return;
+  const steps = [
+    ["Add your locations", "Give each building or site a name and its address ranges. Skip this to scan only the network you are connected to.",
+      Object.values(S.profiles).some(p => p.buildings.some(b => b.name)), "Add locations", () => goSettings("profile", () => $("#set-profile .edit"))],
+    ["Run a first scan", "Choose what to scan below, then Start scan. The devices found appear underneath.",
+      scanned, "Go to Start scan", () => { $("#start").scrollIntoView({ block: "center" }); $("#start").focus(); }],
+    ["Choose your Excel list (optional)", "Compares a scan with your own list of devices. The app only reads the file and never changes it.",
+      S.workbook.loaded, "Choose list", () => openTab("compare")]];
+  fill(box, el("div", { class: "row" }, el("h2", { id: "setup-title" }, "Getting started"), el("span", { class: "spacer" }),
+    el("button", { type: "button", class: "plain", onclick: tryDo(async () => {
+      S.settings = await api("/api/settings", { gettingStarted: "hide" });
+      setupSeen = false; drawSetup();
+      if (!scanned) say("Hid the steps. You can bring them back under Settings, About.", "ok", () => $("#show-setup"));
+    }) }, scanned ? "Done" : "Hide")),
+    el("ol", {}, steps.map(([title, text, done, label, go], i) => el("li", { class: done ? "done" : "" },
+      el("span", { class: "step", role: "img", "aria-label": done ? "Done" : "Step " + (i + 1) }, done ? "\u2713" : i + 1),
+      el("div", {}, el("strong", {}, title), done ? null : el("p", { class: "muted" }, text)),
+      done ? null : el("button", { type: "button", onclick: go }, label)))));
+}
+
 /* ---------- tabs ---------- */
 function openTab(name) {
   $$("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
   $$("main > section").forEach(s => s.hidden = s.id !== "tab-" + name);
+  if (name === "scan") drawSetup();
   if (name === "devices") tryDo(showDevices)();
   if (name === "compare") tryDo(showCompare)();
   if (name === "history") tryDo(showHistory)();
@@ -273,6 +307,7 @@ async function follow(id) {
       await new Promise(d => setTimeout(d, 300));  // let the app save it
       await openScan(id, true);
       S.scans = (await api("/api/state")).scans;
+      drawSetup();
       break;
     }
     await new Promise(d => setTimeout(d, 600));
@@ -356,6 +391,7 @@ function nudgeColumn(table, key, step) {
 /* ---------- column widths ---------- */
 // Tables size themselves until a column edge is dragged. After that every column has a set width.
 const MIN_WIDTH = 48;
+const widthOf = node => node.getBoundingClientRect().width / scale();
 const widthsOf = name => S.settings.columnWidths?.[name];
 function sizable(table, name, keys) {
   table.dataset.name = name; table.keys = keys;
@@ -384,16 +420,16 @@ function applyWidths(table) {
 }
 function setWidth(table, key, width) {
   const name = table.dataset.name, all = S.settings.columnWidths ||= {};
-  if (!all[name]) all[name] = Object.fromEntries($$("thead th", table).map((th, i) => [table.keys[i], Math.round(th.getBoundingClientRect().width)]));
+  if (!all[name]) all[name] = Object.fromEntries($$("thead th", table).map((th, i) => [table.keys[i], Math.round(widthOf(th))]));
   all[name][key] = Math.max(MIN_WIDTH, Math.round(width));
   applyWidths(table);
 }
 const saveWidths = tryDo(async () => { await api("/api/settings", { columnWidths: S.settings.columnWidths }); });
 function dragWidth(table, key, startX) {
   // Listens on the page, because a running scan redraws the table underneath the pointer.
-  const start = $$("thead th", table)[table.keys.indexOf(key)].getBoundingClientRect().width;
+  const start = widthOf($$("thead th", table)[table.keys.indexOf(key)]);
   let moved = false;
-  const move = e => { if (moved || Math.abs(e.clientX - startX) > 2) { moved = true; document.body.classList.add("resizing"); setWidth(table, key, start + e.clientX - startX); } };
+  const move = e => { if (moved || Math.abs(e.clientX - startX) > 2) { moved = true; document.body.classList.add("resizing"); setWidth(table, key, start + (e.clientX - startX) / scale()); } };
   const stop = () => {
     document.removeEventListener("pointermove", move);
     for (const kind of ["pointerup", "pointercancel"]) document.removeEventListener(kind, stop);
@@ -404,9 +440,9 @@ function dragWidth(table, key, startX) {
   for (const kind of ["pointerup", "pointercancel"]) document.addEventListener(kind, stop);
 }
 function fitWidth(table, i) {
-  setWidth(table, table.keys[i], $$("thead th", table)[i].getBoundingClientRect().width);  // keeps the other columns as they are
+  setWidth(table, table.keys[i], widthOf($$("thead th", table)[i]));  // keeps the other columns as they are
   $("colgroup", table).remove(); table.classList.remove("sized"); table.style.width = "max-content";
-  setWidth(table, table.keys[i], Math.ceil($$("thead th", table)[i].getBoundingClientRect().width) + 2);
+  setWidth(table, table.keys[i], Math.ceil(widthOf($$("thead th", table)[i])) + 2);
   saveWidths();
 }
 $$("[data-reset]").forEach(b => b.onclick = () => {
@@ -627,7 +663,7 @@ function makeRule(h, inScan) {
       const rule = { field, contains: text.value.trim(), type: type.value.trim() };
       if (!rule.contains || !rule.type) throw new Error("Enter the text to look for and what to call the device.");
       const p = S.profiles[key], same = r => r.field === rule.field && r.contains.toLowerCase() === rule.contains.toLowerCase();
-      if (p.problem && !all.checked) throw new Error(`The profile ${p.name} has a problem. Fix it in Settings first.`);
+      if (p.problem && !all.checked) throw new Error(`The profile ${p.name} has a problem. Fix it under Settings, Profiles first.`);
       const others = p.rules.filter(r => !same(r));
       // First in the list, so an older rule of yours does not hide the new one.
       if (all.checked) S.globalRules = await api("/api/global-rules", { items: [rule, ...S.globalRules.filter(r => !same(r))] });
@@ -636,7 +672,8 @@ function makeRule(h, inScan) {
       box.close();
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       if (!$("#tab-devices").hidden) await showDevices();
-      say(`Saved the rule. You can change it under Settings, ${all.checked ? "Global rules" : "Profiles"}.`);
+      say(`Saved the rule. You can change it under Settings, ${all.checked ? "Global rules" : "Profiles"}.`, "ok",
+        () => $$(`#set-${all.checked ? "global" : "profile"} tr`).find(tr => $("[data-k=contains]", tr)?.value === rule.contains && $("[data-k=field]", tr).value === rule.field));
     }) }, "Save rule")));
   draw(); box.showModal(); type.focus();
 }
@@ -665,7 +702,7 @@ function correct(h) {
 }
 function alertIn(box, text) {
   $(".note", box)?.remove();
-  $(".buttons", box).before(el("div", { class: "note", role: "alert", style: "margin-top:12px" }, text));
+  $(".buttons", box).before(el("div", { class: "note", role: "alert", style: "margin-top:12px" }, linked(text)));
 }
 
 /* ---------- all devices ---------- */
@@ -873,17 +910,41 @@ function previewVendors(plan) {
 }
 /* The popup. Each section is redrawn on its own, so saving one never drops edits made in another. */
 const SECTIONS = { profile: () => drawProfile(), scan: () => drawScanSettings(), global: () => drawGlobal(), rules: () => drawRules(), vendors: () => drawVendors(), look: () => drawLook(), data: () => tryDo(drawData)(), about: () => drawAbout() };
+const SECTION_NAMES = Object.fromEntries($$("#settings-nav button").map(b => [b.dataset.set, b.textContent]));
 const saved = {};
 let section = "profile";
+// What needs attention in a section, or nothing.
+const oldList = () => S.vendors.date && Date.now() - new Date(S.vendors.date) > 183 * 864e5;
+const REMINDERS = {
+  profile: () => { const bad = Object.values(S.profiles).filter(p => p.problem).map(p => p.name); return bad.length && `A profile file has a problem: ${bad.join(", ")}`; },
+  vendors: () => oldList() && "The manufacturer list is more than six months old",
+};
+function drawReminders() {
+  for (const [name, check] of Object.entries(REMINDERS)) {
+    const text = check(), button = $(`#settings-nav [data-set=${name}]`);
+    $(".mark", button)?.remove();
+    if (text) button.append(el("span", { class: "mark", role: "img", "aria-label": text, title: text }, "!"));
+  }
+}
+let outlined = null;
+function outline(node) {
+  outlined?.classList.remove("outlined"); outlined = node || null;
+  if (node) { node.classList.add("outlined"); node.scrollIntoView({ block: "center" }); }
+}
+function goSettings(name, find) {
+  $$("dialog[open]").forEach(d => d.id !== "settings" && d.close());
+  if (!$("#settings").open) openSettings();
+  openSection(name); outline(find?.());
+}
 const contents = name => JSON.stringify($$("input:not([type=search]), select:not([data-pick])", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
 const unsaved = () => Object.keys(SECTIONS).filter(n => n in saved && contents(n) !== saved[n]);
 function markUnsaved() {
   const names = unsaved();
   $$("#settings-nav button").forEach(b => b.classList.toggle("unsaved", names.includes(b.dataset.set)));
 }
-function drawn(name) { saved[name] = contents(name); markUnsaved(); }
+function drawn(name) { saved[name] = contents(name); markUnsaved(); drawReminders(); }
 function openSection(name) {
-  section = name;
+  section = name; outline();
   $("#settings-message").hidden = true;
   $$("#settings-nav button").forEach(b => b.setAttribute("aria-current", b.dataset.set === name));
   Object.keys(SECTIONS).forEach(n => $("#set-" + n).hidden = n !== name);
@@ -899,35 +960,51 @@ function openSettings() {
 const closeSettings = tryDo(async () => {
   const names = unsaved();
   if (names.length) {
-    const labels = names.map(n => $(`#settings-nav [data-set=${n}]`).textContent).join(" and ");
+    const labels = names.map(n => SECTION_NAMES[n]).join(" and ");
     if (!await ask("Discard unsaved changes?", `You have changes in ${labels} that are not saved.`, "Discard changes", "Keep editing")) return openSection(names.includes(section) ? section : names[0]);
   }
-  $("#settings").close();
+  $("#settings").close(); outline(); drawSetup();
   const tab = $("nav [aria-selected=true]").dataset.tab;
   if (tab !== "scan") openTab(tab);  // show what the new settings changed
 });
 $("#open-settings").onclick = openSettings;
+$("#version").onclick = () => goSettings("about");
 $("#add-range").onclick = () => {  // straight to this location's first empty range box
   const { name, static: known } = buildingOf();
-  openSettings(); openSection("profile");
+  goSettings("profile");
   const row = $$("#set-profile tr").find(tr => $("[data-k=name]", tr)?.value === name);
   if (row) $(known ? "[data-k=dhcp]" : "[data-k=static]", row).focus();
 };
 $("#close-settings").onclick = closeSettings;
 $$("#settings-nav button").forEach(b => b.onclick = () => openSection(b.dataset.set));
-$("#settings").addEventListener("input", markUnsaved);
+$("#settings").addEventListener("input", e => { markUnsaved(); if (outlined?.contains(e.target)) outline(); });
 $("#settings").addEventListener("click", () => setTimeout(markUnsaved));
 $("#settings").addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); closeSettings(); } });
 $("#settings").addEventListener("cancel", e => { if (e.target === e.currentTarget) { e.preventDefault(); closeSettings(); } });
 
 function drawLook() {
-  const now = S.settings.theme || "system";
-  fill($("#set-look"), el("h2", {}, "Appearance"), el("div", { class: "choices", role: "radiogroup", "aria-label": "Theme" },
-    [["system", "Use system setting"], ["light", "Light"], ["dark", "Dark"]].map(([value, label]) => el("label", { class: "check" },
-      el("input", { type: "radio", name: "theme", value, checked: value === now, onchange: tryDo(async () => {
-        applyTheme(value);
-        S.settings = await api("/api/settings", { theme: value });
-      }) }), label))));
+  const pick = (key, look, choices) => choices.map(([value, label, dot]) => el("label", { class: "check" },
+    el("input", { type: "radio", name: key, value, checked: value === (S.settings[key] || choices[0][0]), onchange: tryDo(async () => {
+      applyLook({ [look]: value });
+      S.settings = await api("/api/settings", { [key]: value });
+    }) }), dot && el("span", { class: "dot", "data-color": value }), label));
+  const group = (label, choices, across) => [el("h3", {}, label), el("div", { class: "choices" + (across ? " across" : ""), role: "radiogroup", "aria-label": label }, choices)];
+  const sizes = [["small", "Small"], ["default", "Default"], ["large", "Large"], ["xlarge", "Extra large"]];
+  const names = el("div", { "aria-hidden": "true" }, sizes.map(([, label]) => el("span", {}, label)));
+  const show = () => { [...names.children].forEach((n, i) => n.classList.toggle("now", i === +slider.value)); slider.setAttribute("aria-valuetext", sizes[slider.value][1]); };
+  const slider = el("input", { type: "range", min: 0, max: sizes.length - 1, step: 1, "aria-label": "Text size", oninput: () => show(),
+    onchange: tryDo(async () => {  // only when let go, because the slider itself changes size too
+      const textSize = sizes[slider.value][0];
+      applyLook({ size: textSize });
+      S.settings = await api("/api/settings", { textSize });
+    }) });
+  slider.value = Math.max(0, sizes.findIndex(([value]) => value === (S.settings.textSize || "default")));
+  show();
+  fill($("#set-look"), el("h2", {}, "Appearance"),
+    group("Theme", pick("theme", "choice", [["system", "Use system setting"], ["light", "Light"], ["dark", "Dark"]])),
+    group("Theme color", pick("themeColor", "color", [["default", "Default", true], ["blue", "Blue", true], ["green", "Green", true], ["purple", "Purple", true], ["orange", "Orange", true], ["gray", "Gray", true]]), true),
+    el("h3", {}, "Text size"), el("div", { class: "sizes" }, slider, names),
+    el("p", { class: "muted" }, "Changes apply right away and are kept when the app is updated."));
 }
 const fileSize = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`;
 async function drawData() {
@@ -975,29 +1052,52 @@ async function drawData() {
     el("p", { class: "muted" }, "These are in the backups folder, beside the data folder. They are on the same drive as the app, so download a copy to keep somewhere else. A backup lists the devices on your networks, so keep it private."));
   await refresh();
 }
+// The readme and changelog are plain text with underlined headings, lists, and names followed by a wide gap and a text.
+function formatted(text) {
+  const out = [], lines = text.replace(/\r/g, "").split("\n");
+  let open = null;  // what an indented line, or the next line of a paragraph, belongs to
+  const into = tag => { if (out.at(-1)?.localName !== tag || !open) out.push(el(tag)); return out.at(-1); };
+  lines.forEach((line, i) => {
+    const under = lines[i + 1] || "", words = line.trim().replace(/\s+/g, " ");
+    let m;
+    if (/^(-+|=+)$/.test(line)) return;
+    if (!words) { if (open?.localName === "p") open = null; return; }
+    if (/^=+$/.test(under)) return;  // the title, which the page already shows
+    if (/^-+$/.test(under)) { out.push(el("h4", {}, words === words.toUpperCase() ? words[0] + words.slice(1).toLowerCase() : words)); open = null; }
+    else if (m = line.match(/^- (.+)/)) into("ul").append(open = el("li", {}, m[1]));
+    else if (m = line.match(/^\d+\. (.+)/)) into("ol").append(open = el("li", {}, m[1]));
+    else if (m = line.match(/^(?: {2})?(\S.*?) {2,}(\S.*)/)) into("dl").append(el("dt", {}, m[1]), open = el("dd", {}, m[2]));
+    else if (open && (open.localName === "p" || line[0] === " ")) open.append(" " + words);
+    else out.push(open = el("p", {}, words));
+  });
+  return out;
+}
 async function drawAbout() {
-  const box = $("#set-about"), v = S.vendors;
+  const box = $("#set-about"), v = S.vendors, small = (...text) => el("p", { class: "muted" }, ...text);
   let about;
   try { about = await api("/api/about"); }
-  catch (e) { return fill(box, el("h2", {}, "About"), el("p", {}, `Network Scanner ${S.version}`), el("p", { class: "muted" }, e.message)); }
+  catch (e) { return fill(box, el("h2", {}, "About"), el("p", {}, el("strong", {}, `Network Scanner ${S.version}`)), small(e.message)); }
   // The newest entry in the changelog: "1.8.0  (2026-12-23)", a line of dashes, then what changed.
   const [, version, released, changes] = about.changelog.match(/^(\d[\d.]*) +\((.+)\)\r?\n-+\r?\n([^]*?)(?=\r?\n\r?\n\d|\s*$(?![^]))/m) || [];
-  const current = version === S.version;
-  const facts = [["Version", S.version], current && ["Released", /^\d{4}-\d\d-\d\d$/.test(released) ? new Date(released + "T12:00").toLocaleDateString([], { dateStyle: "long" }) : released],
-    ["Manufacturer list", `${v.date || "Unknown date"}, ${plural(v.count, "prefix", "prefixes")} (${v.source})`],
-    ["Saved", `${plural(S.scans.length, "scan")}, ${plural(Object.keys(S.profiles).length, "profile")}`],
-    ["Data folder", S.dataFolder], ["Computer", about.system], ["Python", about.python]].filter(Boolean);
-  const file = (title, text) => text && el("details", {}, el("summary", {}, title), el("pre", { tabindex: 0 }, text));
-  fill(box, el("h2", {}, "Network Scanner"),
-    el("p", { class: "muted" }, "Finds the devices on a network and shows what they are."),
-    el("dl", { class: "facts" }, facts.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)])),
-    el("div", { class: "row" }, el("button", { type: "button", onclick: () => copy(facts.map(f => f.join(": ")).join("\n"), "these details") }, "Copy details")),
-    current && el("h3", {}, "New in this version"),
-    current && el("ul", {}, changes.split(/^- /m).filter(t => t.trim()).map(t => el("li", {}, t.replace(/\s+/g, " ").trim()))),
-    file("Full changelog", about.changelog), file("Readme", about.readme),
-    el("h3", {}, "Privacy"),
-    el("p", {}, "The app runs only on this computer. Your scans, names and notes stay in the data folder. The only time it uses the internet is when you check for a new manufacturer list, and nothing about your devices is sent."),
-    el("p", { class: "muted" }, "Made with Python (Python Software Foundation) and openpyxl, which reads and writes Excel files."));
+  const current = version === S.version, day = text => /^\d{4}-\d\d-\d\d$/.test(text) ? new Date(text + "T12:00").toLocaleDateString([], { dateStyle: "medium" }) : text;
+  const versions = [`Python ${about.python}`, `openpyxl ${about.openpyxl}`, about.system];
+  const details = [`Network Scanner ${S.version}`, `Data: ${S.dataFolder}`, `App: ${about.app}`, `Manufacturer list: ${v.date || "unknown date"}, ${plural(v.count, "entry", "entries")}, ${v.source}`,
+    `Saved: ${plural(S.scans.length, "scan")}, ${plural(Object.keys(S.profiles).length, "profile")}`, ...versions];
+  const file = (title, text) => text && el("details", {}, el("summary", {}, title), el("div", { class: "file", tabindex: 0 }, ...formatted(text)));
+  fill(box, el("h2", {}, "About"),
+    el("p", {}, el("strong", {}, `Network Scanner ${S.version}`), current ? ` · ${/^\d/.test(released) ? "released " : ""}${day(released)}` : ""),
+    small("Finds the devices on a network and shows what they are. It runs only on this computer, and nothing about your devices is ever sent anywhere."),
+    !setupSeen && el("button", { type: "button", id: "show-setup", onclick: tryDo(async () => {
+      S.settings = await api("/api/settings", { gettingStarted: "show" });
+      openTab("scan"); await closeSettings();
+    }) }, "Show the Getting started steps"),
+    current && el("details", {}, el("summary", {}, `What's new in ${version}`), ...formatted(changes)),
+    el("div", { class: "columns" },
+      el("div", {}, el("strong", {}, "Your files"), small(`Data: ${S.dataFolder}`, el("br"), `App: ${about.app}`),
+        about.canOpen && el("button", { type: "button", title: "Opens the folder in File Explorer", onclick: tryDo(() => api("/api/open-data", {})) }, "Open data folder")),
+      el("div", {}, el("strong", {}, "Manufacturer list"), small(v.date ? `Updated ${day(v.date)}` : "Unknown date", el("br"), plural(v.count, "entry", "entries"), el("br"), `Source: IEEE, ${v.source}`))),
+    el("div", { class: "row" }, small(versions.join(" · ")), el("button", { type: "button", class: "small", onclick: () => copy(details.join("\n"), "these details") }, "Copy details")),
+    file("Changelog", about.changelog), file("Readme", about.readme));
 }
 let editing = "";  // the profile being edited, which need not be the one in use
 function drawProfile() {
@@ -1036,6 +1136,7 @@ function drawProfile() {
     drawProfile();
   };
   fill($("#set-profile"), el("h2", {}, "Profiles"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
+    Object.entries(S.profiles).filter(([k, other]) => k !== key && other.problem).map(([, other]) => el("div", { class: "note" }, `The file for ${other.name} has a problem. Pick it under "Profile to edit" to see what is wrong.`)),
     el("p", { class: "muted" }, "A profile holds one site's locations and their address ranges. Ranges can be a network (192.168.1.0/24), a span (192.168.2.0-192.168.7.254), or several separated by commas."),
     el("label", { class: "field", style: "max-width:340px;margin-bottom:12px" }, "Profile to edit", pick),
     el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
@@ -1129,6 +1230,7 @@ function drawVendors() {
   }) }, "Undo last update");
   $("#set-vendors").replaceChildren(el("h2", {}, "MAC manufacturers"),
     el("p", {}, `${v.count.toLocaleString()} prefixes, dated ${v.date || "unknown"} (${v.source}).`),
+    ...(oldList() ? [el("div", { class: "note" }, "This list is more than six months old, so newer devices may have no manufacturer. Choose Check for updates to get the latest one.")] : []),
     el("p", { class: "muted" }, "This downloads the full public list from IEEE and shows what would change. Nothing changes until you choose Apply. Your devices' MAC addresses are never sent anywhere."), el("div", { class: "row" }, update, undo || ""),
     el("h3", {}, "Your corrections"), el("p", { class: "muted" }, "These win over the IEEE list and are kept when the list or the app is updated."), fixes.node,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
@@ -1162,8 +1264,8 @@ function tip(name, text) {
     $$(".tip").forEach(t => t.hidden = true);
     bubble.hidden = false;
     const at = button.getBoundingClientRect(), size = bubble.getBoundingClientRect();
-    bubble.style.left = Math.max(8, Math.min(at.left - 12, innerWidth - size.width - 8)) + "px";
-    bubble.style.top = (at.bottom + size.height + 12 > innerHeight ? at.top - size.height - 6 : at.bottom + 6) + "px";
+    bubble.style.left = Math.max(8, Math.min(at.left - 12, innerWidth - size.width - 8)) / scale() + "px";
+    bubble.style.top = (at.bottom + size.height + 12 > innerHeight ? at.top - size.height - 6 : at.bottom + 6) / scale() + "px";
   };
   const button = el("button", { type: "button", class: "help", "aria-label": "About this setting", "aria-describedby": id,
     onclick: show, onfocus: show, onblur: hide, onmouseenter: show, onmouseleave: () => { if (document.activeElement !== button) hide(); },
@@ -1221,6 +1323,7 @@ $("#quit").onclick = tryDo(async () => {
 });
 tryDo(async () => {
   S = await api("/api/state");
+  $("#version").textContent = S.version;
   fillProfile(); drawColumns(); openTab("scan");
   try {
     const restored = sessionStorage.getItem("restored");

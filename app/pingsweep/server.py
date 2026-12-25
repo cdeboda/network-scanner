@@ -9,13 +9,15 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+import openpyxl
+
 from . import compare, export, osnet, workbook
 from .backups import Backups
 from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, location_here, merge, parse_ranges, rest_of_block, subtract
 from .devices import Devices
 from .rules import Classifier, drop_program_names
 from .scanner import Scan
-from .store import Store, StoreError, read_json
+from .store import LOOKS, Store, StoreError, read_json
 from .vendors import RANDOM, UpdateError, Vendors
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -100,7 +102,7 @@ class App:
         profile = profiles.get(profile_key) or next((p for p in profiles.values() if profile_key and p.get("problem")), {})
         if profile.get("problem"):
             raise StoreError("This profile's file has a problem, so its list of addresses to skip can't be read. "
-                             "Fix it in Settings first. " + profile["problem"])
+                             "Fix it under Settings, Profiles first. " + profile["problem"])
         return profile.get("skip", "")
 
     def check(self, text, skip=""):
@@ -282,7 +284,15 @@ class App:
                     docs[name.lower()] = handle.read()
             except OSError:
                 docs[name.lower()] = ""
-        return dict(docs, python="%d.%d.%d" % sys.version_info[:3], system=osnet.system_name())
+        return dict(docs, python="%d.%d.%d" % sys.version_info[:3], system=osnet.system_name(),
+                    openpyxl=openpyxl.__version__, app=self.app_dir, canOpen=hasattr(os, "startfile"))
+
+    def open_data_folder(self):
+        """Show the data folder in File Explorer."""
+        try:
+            os.startfile(self.data_dir)
+        except (AttributeError, OSError) as error:
+            raise StoreError("The folder could not be opened: %s" % (getattr(error, "strerror", None) or "this works only on Windows"))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -392,10 +402,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"error": "Not found."}, status=404)
         with open(file, "rb") as handle:
             body = handle.read()
-        if name == "index.html":  # the page needs the theme before it draws anything
-            theme = app.store.settings().get("theme")
-            theme = theme if theme in ("light", "dark") else "system"
-            body = body.replace(b'<html lang="en"', b'<html lang="en" data-choice="%s"' % theme.encode(), 1)
+        if name == "index.html":  # the page needs its look before it draws anything
+            saved = app.store.settings()
+            look = tuple(saved.get(k) if saved.get(k) in allowed else allowed[0] for k, allowed in LOOKS.items())
+            body = body.replace(b'<html lang="en"', ('<html lang="en" data-choice="%s" data-color="%s" data-size="%s"' % look).encode(), 1)
         self._send(body, kind)
 
     def _export_devices(self, profile_key):
@@ -439,6 +449,9 @@ class Handler(BaseHTTPRequestHandler):
             assert isinstance(body, dict)
         except (ValueError, AssertionError):
             raise StoreError("The app received a request it could not read.")
+        if path == "/api/open-data":
+            app.open_data_folder()
+            return self._send({"ok": True})
         if path == "/api/backups/make":
             return self._send({"name": app.backups.make(app.store)})
         if path == "/api/backups/restore":

@@ -1,6 +1,19 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.13.0  (2026-12-25)
+--------------------
+- New layout for About in Settings, with your files and the manufacturer list
+  side by side. The changelog and readme are easier to read.
+- "Open data folder" in About opens it in File Explorer.
+- The version number beside the app's name opens About.
+- Appearance has a theme color and a text size.
+- A new install shows Getting started steps on the Scan tab. They go away once
+  you have a saved scan. Settings, About can bring them back.
+- When a message mentions a section of Settings, select it to go there.
+- Settings marks Profiles when a profile file has a problem, and Manufacturers
+  when the list is more than six months old.
+
 1.12.1  (2026-12-25)
 --------------------
 - Fixed "certificate verify failed" when updating the manufacturer list. If the

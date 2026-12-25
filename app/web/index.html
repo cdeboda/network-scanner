@@ -10,7 +10,7 @@
 </head>
 <body>
 <header>
-  <h1>Network Scanner</h1>
+  <h1>Network Scanner <button id="version" class="plain" title="About this version"></button></h1>
   <nav role="tablist" aria-label="Sections">
     <button role="tab" data-tab="scan"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>Scan</button>
     <button role="tab" data-tab="devices"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg>Devices</button>
@@ -28,6 +28,7 @@
 <div id="message" role="status" hidden></div>
 <main>
   <section id="tab-scan" role="tabpanel">
+    <div id="setup" class="card" role="region" aria-labelledby="setup-title" hidden></div>
     <form id="scan-form" class="controls">
       <div class="wide place"><label class="field location">Location <select id="building"></select></label><div id="here" role="status"></div></div>
       <fieldset class="field"><legend>Addresses</legend>

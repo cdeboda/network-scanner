@@ -15,6 +15,10 @@ LABELS = {"workers": "Addresses checked at once", "pingTimeout": "Ping wait", "p
           "tcpTimeout": "Port wait", "fallbackTimeout": "Quick port wait", "webTimeout": "Web page wait"}
 NUMBERS = {"workers": (1, 256), "pingTimeout": (100, 10000), "pingAttempts": (1, 5),
            "tcpTimeout": (100, 10000), "fallbackTimeout": (50, 5000), "webTimeout": (500, 20000)}
+# Settings > Appearance. The first of each is used for a value the app doesn't know.
+LOOKS = {"theme": ("system", "light", "dark"), "themeColor": ("default", "blue", "green", "purple", "orange", "gray"),
+         "textSize": ("default", "small", "large", "xlarge")}
+CHOICES = dict(LOOKS, gettingStarted=("auto", "show", "hide"))
 # Choices that fill in the numbers above and the extra check of silent addresses. "normal" is whatever defaults/settings.json says.
 SPEEDS = {
     "gentle": {"workers": 16, "pingTimeout": 1200, "pingAttempts": 2, "tcpTimeout": 1000, "fallbackTimeout": 500, "webTimeout": 4000, "extraCheck": False},
@@ -112,8 +116,8 @@ class Store:
                     value = ", ".join(str(p) for p in self.parse_ports(value))
                 elif key == "activeProfile" and value not in self.profiles():
                     raise StoreError("That profile no longer exists.")
-                elif key == "theme" and value not in ("system", "light", "dark"):
-                    raise StoreError("Choose Light, Dark or Use system setting.")
+                elif key in CHOICES and value not in CHOICES[key]:
+                    raise StoreError("Choose one of the listed settings.")
                 elif key == "typeNames":
                     value = {str(k)[:80]: " ".join(str(v).split())[:100] for k, v in list(value.items())[:500]
                              if str(v).strip()} if isinstance(value, dict) else {}

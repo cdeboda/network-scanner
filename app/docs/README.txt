@@ -12,6 +12,9 @@ STARTING IT
 3. The app opens in your browser. Keep the black window open while you use it.
    To stop, choose Quit in the app or close that window.
 
+On a new install, the Getting started steps on the Scan tab lead you through
+adding locations, a first scan and choosing your Excel list.
+
 Nothing is installed and no administrator rights are needed. The app runs only
 on your computer, and other computers cannot open it.
 
@@ -105,38 +108,41 @@ is not proof that the address is free.
 SETTINGS
 --------
 Open Settings with the cog at the top right. Each section has its own Save
-button, and the app asks before closing if something is not saved.
+button, and the app asks before closing if something is not saved. A "!" beside
+a section means something there needs your attention.
 
-Profiles       Locations, ranges and your own device rules, one profile for each
-               site. The app comes with an empty one named General. "Profile to
-               edit" picks which one you are changing, not which one you scan
-               with.
-               "Fill in empty DHCP ranges" uses the rest of each whole block
-               after the static range. Check the result before you save.
-               "Addresses to skip" lists addresses a scan never contacts.
-Scan settings  Speed, waiting times and which ports to check. "Scan speed"
-               fills in the numbers for you, and "Reset to defaults" brings
-               back the original ones. Save to keep either. Point at the "?"
-               beside a setting for what it does and a suggested value.
-Global rules   Your own device rules for every profile. A profile's own rules are
-               checked first, then these, then the built-in ones.
-Built-in rules Every device type the app can name and what it looks for. You can
-               change the name of a type. To look for different text, add your
-               own rule under Profiles or Global rules.
-Manufacturers  "Check for updates" downloads the latest IEEE list and shows what
-               would be added, renamed or removed, and which of your devices
-               would change. Nothing changes until you choose Apply, and "Undo
-               last update" goes back. This needs internet. Your MAC addresses
-               are never sent anywhere.
-               Your own corrections are kept separately and always win.
-Appearance     Light, Dark or Use system setting.
-Backup         "Back up now" saves everything in the data folder as one zip file
-               in the backups folder, and lists the backups you have. "Restore"
-               goes back to one, after backing up your current data. "Restore
-               from a file" is for a backup from somewhere else, such as another
-               computer. Download important backups to another drive.
-About          The version, what is new in it, where your data is kept, this
-               readme and the full changelog.
+Profiles        Locations, ranges and your own device rules, one profile for each
+                site. The app comes with an empty one named General. "Profile to
+                edit" picks which one you are changing, not which one you scan
+                with.
+                "Fill in empty DHCP ranges" uses the rest of each whole block
+                after the static range. Check the result before you save.
+                "Addresses to skip" lists addresses a scan never contacts.
+Scan settings   Speed, waiting times and which ports to check. "Scan speed"
+                fills in the numbers for you, and "Reset to defaults" brings
+                back the original ones. Save to keep either. Point at the "?"
+                beside a setting for what it does and a suggested value.
+Global rules    Your own device rules for every profile. A profile's own rules are
+                checked first, then these, then the built-in ones.
+Built-in rules  Every device type the app can name and what it looks for. You can
+                change the name of a type. To look for different text, add your
+                own rule under Profiles or Global rules.
+Manufacturers   "Check for updates" downloads the latest IEEE list and shows what
+                would be added, renamed or removed, and which of your devices
+                would change. Nothing changes until you choose Apply, and "Undo
+                last update" goes back. This needs internet. Your MAC addresses
+                are never sent anywhere.
+                Your own corrections are kept separately and always win.
+Appearance      Light, Dark or Use system setting, a theme color, and a text
+                size for the whole app.
+Backup          "Back up now" saves everything in the data folder as one zip file
+                in the backups folder, and lists the backups you have. "Restore"
+                goes back to one, after backing up your current data. "Restore
+                from a file" is for a backup from somewhere else, such as another
+                computer. Download important backups to another drive.
+About           The version and what is new in it, where your files are, this
+                readme and the full changelog. The version number beside the
+                app's name opens it too.
 
 Drag a column edge to resize it, or double-click the edge to fit its contents.
 Drag a column heading sideways to move the column, or select it and press Shift
@@ -158,6 +164,7 @@ data                 Your profiles, settings, corrections and scans. Updates
                      profile. To rename one, change its name in Settings.
                      Scans are in data\scans, in a folder for each profile.
 backups              Your backups, once you make one. Updates never touch it.
+
 
 UPDATING
 --------
