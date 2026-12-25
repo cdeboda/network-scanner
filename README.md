@@ -1,34 +1,112 @@
 # Network Scanner
 
-Finds the devices on a network and shows what each one is: address, manufacturer, model, hostname and type.
-It is a portable folder for Windows with its own Python, and it opens in the browser. Nothing is installed.
+Finds the devices on a network and shows what they are. Works on any network, and can check AV devices building by building against a master IP list.
 
-- **Get the app:** download the full zip from Releases, extract it and open `Network Scanner.bat`.
-- **Update it:** quit the app, then extract the app-only zip over the folder. The `data` and `backups` folders are kept.
-- **How to use it:** [README.txt](app/docs/README.txt)
-- **What changed:** [CHANGELOG.txt](app/docs/CHANGELOG.txt)
+## Starting it
 
-## Working on it
+1. Extract the whole zip to a folder you can write to, such as Documents.
+2. Double-click "Network Scanner.bat".
+3. The app opens in your browser. Keep the black window open while you use it. To stop, choose Quit in the app or close that window.
 
-| Path | What it is |
-| --- | --- |
-| `app/pingsweep` | The scanner and its local web server, in standard Python |
-| `app/web` | The page, in plain JavaScript |
-| `app/defaults` | Default settings, built-in device rules and the manufacturer list |
-| `app/lib` | openpyxl, the only bundled library |
-| `tests` | Unit tests, and a pretend network for Linux |
-| `build.py` | Makes the two release zips |
+On a new install, the Getting started steps on the Scan tab lead you through adding locations, a first scan and choosing your Excel list.
 
-```
-python3 -I tests/test_app.py
-python3 build.py
-```
+Nothing is installed and no administrator rights are needed. The app runs only on your computer, and other computers cannot open it.
 
-`build.py` puts the full and app-only zips in `out`. It needs Python 3 and nothing else.
-The `python` folder is not in the repository. `build.py` downloads the official [Windows Python package](https://www.nuget.org/packages/python),
-checks it against the version and SHA-256 written at the top of the script, and leaves out the parts the app doesn't use.
+## Scanning
 
-- `--last <full zip>`: the last release's full zip, so the app-only zip gets the readme and changelog only if they changed.
-- `--python <nupkg>`: use a package you downloaded yourself, if the download is blocked.
+1. Connect to the network you want to scan. MAC addresses can only be read from the network you are connected to.
+2. Pick the location. The app starts on the one you are connected to when it recognizes the network.
+3. Choose All, Static, DHCP or Custom, then Start scan.
 
-Scans, profiles, backups and Excel files are private and ignored by Git. Keep them out of the repository.
+A choice stays greyed out until that location has the range it needs. The link beside the choices, such as "Add DHCP range", opens Settings at the right box.
+
+"All" is every address at the location, and is chosen when the app starts and when the location or profile changes. It scans the location's whole block, or its static and DHCP ranges together if Settings has no whole block for it. "Custom" is any range you type.
+
+"Static" and "DHCP" labels come from the ranges you entered. A device outside both has no label. A scan cannot tell how a device actually got its address.
+
+The location changes by itself when you connect to another location's network. If that location is in another profile, a button beside the list switches to it. A scan that is running is never changed.
+
+On a network that no profile has, switch the profile at the top right to General. It scans the network you are connected to.
+
+On your own network, addresses that stay silent are checked again automatically. If devices are still missing, choose Thorough under Settings, Scan settings.
+
+Click a device for everything the scan learned about it. There you can give it a custom name and notes, or choose "Check again" to rescan only that device. If it does not answer, its earlier details are kept. Scans are saved automatically, and each one is compared with the last scan of the same range.
+
+"Since last scan" says New, "Was at" an earlier address, Different device, or No change. "Same IP" means something answered at the same address, but a MAC address was missing, so the app can't tell if it is the same device.
+
+Columns with nothing in them are hidden. Tick one under Columns to keep it.
+
+To see only some devices, choose the filter icon in a column heading, such as Manufacturer, and tick one or more choices. What is filtered is listed above the table, where the "×" clears it. Filters do not change what an export includes.
+
+"Make a rule" on a device uses something the scan found, such as the hostname or page title, to name every device like it. It lists the devices the rule covers before you save. Tick "Make it a global rule" to use it in every profile.
+
+## All your devices
+
+"Devices" lists every device seen with the current profile, when it was first and last seen, and your names and notes. Click a column heading to sort by it. Sort by "Last seen, oldest first" to find devices that have gone quiet. The filter icon in the Device heading picks by manufacturer, model or device type.
+
+Phones and tablets often use a made-up MAC address and change it, so one can be listed several times. "Hide randomized MACs" leaves them out, except any with a name or notes. They are still scanned and saved.
+
+"Export to Excel" saves every device in the profile, with your names, notes and dates. It leaves out randomized MACs only while they are hidden.
+
+Names and notes follow a device by its MAC address, even when its IP changes. When the MAC cannot be read (another network), they stay with the IP address. Some phones and laptops change their MAC, and then appear as a new device.
+
+## Comparing with your master list
+
+Open "Compare with list" and choose the Excel file, or enter its location so the app rereads it when it changes. The app only reads the file and never changes it. Its contents are not copied into the app's folders.
+
+Devices are matched by MAC address first, then by IP address.
+
+- **Not in your list:** On the network, not documented
+- **In use, but blank:** Your list has the IP with no device on it
+- **Different device:** The MAC or maker does not match your list
+- **Different IP:** A listed MAC is at another address
+- **Reserved, but now online:** Your note says reserved, but something answered
+- **Matches, details missing:** The scan can fill in blank cells
+- **Matches:** Nothing to do
+- **Listed, not seen:** Has a MAC in your list, but did not answer
+- **Unconfirmed:** No MAC in your list, and nothing answered
+- **Reserved / not deployed:** Marked by your notes, and nothing answered
+
+A listed device that does not answer may just be switched off. A silent address is not proof that the address is free.
+
+## Settings
+
+Open Settings with the cog at the top right. Each section has its own Save button, and the app asks before closing if something is not saved. A "!" beside a section means something there needs your attention.
+
+- **Profiles:** Locations, ranges and your own device rules, one profile for each site. The app comes with an empty one named General. The Profile list there picks which one you are changing, not which one you scan with. "Rename" beside it changes the name. "Fill in empty DHCP ranges" uses the rest of each whole block after the static range. Check the result before you save. "Addresses to skip" lists addresses a scan never contacts.
+- **Scan settings:** Speed, waiting times and which ports to check. "Scan speed" fills in the numbers for you, and "Reset to defaults" brings back the original ones. Save to keep either. Point at the "?" beside a setting for what it does and a suggested value.
+- **Global rules:** Your own device rules for every profile. A profile's own rules are checked first, then these, then the built-in ones.
+- **Built-in rules:** Every device type the app can name and what it looks for. You can change the name of a type. To look for different text, add your own rule under Profiles or Global rules.
+- **Manufacturers:** "Check for updates" downloads the latest IEEE list and shows what would be added, renamed or removed, and which of your devices would change. Nothing changes until you choose Apply, and "Undo last update" goes back. This needs internet. Your MAC addresses are never sent anywhere. Your own corrections are kept separately and always win.
+- **Appearance:** Light, Dark or Use system setting, a theme color, and a text size for the whole app.
+- **Backup:** "Back up now" saves everything in the data folder as one zip file in the backups folder, and lists the backups you have. "Restore" goes back to one, after backing up your current data. "Restore from a file" is for a backup from somewhere else, such as another computer. Download important backups to another drive.
+- **About:** The version and what is new in it, where your files are, this readme and the full changelog. The version number beside the app's name opens it too.
+
+Drag a column edge to resize it, or double-click the edge to fit its contents. Drag a column heading sideways to move the column, or select it and press Shift with the left or right arrow key. Both are remembered. "Reset columns" puts the order and the widths back.
+
+## Folders
+
+- **Network Scanner.bat:** Starts the app
+- **README.md:** This file
+- **CHANGELOG.md:** What changed in each version
+- **app:** The program. Updates replace this folder.
+- **python:** Python from the Python Software Foundation
+- **data:** Your profiles, settings, corrections and scans. Updates never touch this folder. Copy it to another computer to take your setup with you. Each profile is a file in `data\profiles`, named after the profile. To rename one, use "Rename" under Settings, Profiles. Scans are in `data\scans`, in a folder for each profile.
+- **backups:** Your backups, once you make one. Updates never touch it.
+
+## Updating
+
+Most updates only need the app-only zip:
+
+1. Quit Network Scanner.
+2. Delete the "app" folder.
+3. Extract the zip into the same place. Replace the changelog, and the readme or launcher if the zip has a new one.
+
+Use the full zip to set up another computer.
+
+## If something goes wrong
+
+- **Windows shows a warning:** Right-click the zip, choose Properties, tick Unblock, then extract it again.
+- **The browser does not open:** Go to the address shown in the black window.
+- **No MAC addresses:** You are not connected to that network.
+- **Few or no devices:** Check the location, then choose Thorough under Settings, Scan settings.

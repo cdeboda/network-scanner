@@ -39,7 +39,7 @@
           <label><input type="radio" name="kind" value="custom"><span>Custom</span></label>
         </div><button type="button" id="add-range" class="plain" hidden></button></div>
       </fieldset>
-      <label class="field grow">Range to scan <input id="range" autocomplete="off" spellcheck="false" placeholder="192.168.1.0/24 or 192.168.1.10-192.168.1.254"></label>
+      <div class="wide"><label class="field range">Range to scan <input id="range" autocomplete="off" spellcheck="false" placeholder="192.168.1.0/24 or 192.168.1.10-192.168.1.254"></label></div>
       <div class="wide" role="status"><p id="hint" class="hint"></p><p id="hint-warn" class="hint warn"></p></div>
       <div class="wide"><button id="start" class="primary">Start scan</button></div>
     </form>
@@ -53,9 +53,6 @@
       <div id="notes"></div>
       <div class="toolbar">
         <input id="search" type="search" placeholder="Search these devices" aria-label="Search these devices">
-        <select id="show" aria-label="Show"></select>
-        <select id="show-type" aria-label="Device type"></select>
-        <select id="show-maker" aria-label="Manufacturer"></select>
         <details id="columns" class="menu"><summary>Columns</summary><div></div></details>
         <button class="plain" data-reset="hosts" hidden>Reset columns</button>
         <span class="spacer"></span>
@@ -63,6 +60,7 @@
         <details class="menu" id="export"><summary>Export</summary><div>
           <a data-export="scan.xlsx">Excel file</a><a data-export="scan.csv">CSV file</a></div></details>
       </div>
+      <div id="hosts-picks" class="picks" hidden></div>
       <div class="table-wrap"><table id="hosts"><thead></thead><tbody></tbody></table></div>
       <p id="empty" class="empty" hidden></p>
       <details id="gone" class="card" hidden><summary></summary><ul></ul></details>
@@ -74,16 +72,16 @@
     <div class="title"><h2 id="devices-title">Devices</h2><p class="muted">Every device seen with this profile. Your names and notes stay with a device when its IP address changes.</p></div>
     <div class="toolbar">
       <input id="devices-search" type="search" placeholder="Search names, notes and details" aria-label="Search all devices">
-      <select id="devices-maker" aria-label="Manufacturer"></select>
       <label class="check" title="Phones and tablets often use a made-up MAC address and change it, so one can be listed several times. Devices with a name or notes stay visible."><input type="checkbox" id="devices-hide"> Hide randomized MACs</label>
       <select id="devices-order" aria-label="Order">
         <option value="lastSeen:-1">Last seen, newest first</option><option value="lastSeen:1">Last seen, oldest first</option>
-        <option value="firstSeen:-1">First seen, newest first</option><option value="ip:1">IP address</option><option value="myName:1">My name</option>
+        <option value="firstSeen:-1">First seen, newest first</option><option value="ip:1">IP address</option><option value="myName:1">Custom name</option>
         <option value="" hidden>Sorted by column</option>
       </select>
       <button id="devices-export">Export to Excel</button>
       <button class="plain" data-reset="devices" hidden>Reset columns</button>
     </div>
+    <div id="devices-picks" class="picks" hidden></div>
     <div id="devices-body"></div>
   </section>
 

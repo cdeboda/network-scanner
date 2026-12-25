@@ -1,7 +1,6 @@
 """Start Network Scanner: run the local server and open it in the browser."""
 import json
 import os
-import shutil
 import sys
 import threading
 import urllib.request
@@ -14,20 +13,15 @@ sys.path[:0] = [APP, os.path.join(APP, "lib")]
 FIRST_PORT = 8737
 
 
-def refresh_documents():
-    """Keep the readme and changelog beside the launcher in step with the app folder."""
-    for name in ("README.txt", "CHANGELOG.txt"):
-        source, target = os.path.join(APP, "docs", name), os.path.join(ROOT, name)
+def remove_old_documents():
+    """Remove the README.txt and CHANGELOG.txt that versions before 1.14.0 put beside the launcher."""
+    for name in ("README", "CHANGELOG"):
+        old = os.path.join(ROOT, name + ".txt")
         try:
-            with open(source, "rb") as handle:
-                wanted = handle.read()
-            try:
-                with open(target, "rb") as handle:
-                    if handle.read() == wanted:
-                        continue
-            except FileNotFoundError:
-                pass
-            shutil.copyfile(source, target)
+            with open(old, "rb") as handle:
+                ours = handle.read(15) == b"NETWORK SCANNER"
+            if ours and os.path.exists(os.path.join(ROOT, name + ".md")):
+                os.remove(old)
         except OSError:
             pass
 
@@ -46,8 +40,8 @@ def already_running(port):
 
 def main():
     from pingsweep.server import App, Handler, Server
-    with open(os.path.join(APP, "VERSION"), encoding="utf-8") as handle:
-        version = handle.read().strip()
+    with open(os.path.join(APP, "VERSION.txt"), encoding="utf-8") as handle:
+        version = handle.readline().strip()  # the build date is on the next line
     show = "--no-browser" not in sys.argv
     try:
         os.makedirs(DATA, exist_ok=True)
@@ -59,7 +53,7 @@ def main():
         print("Network Scanner cannot save to its data folder:\n  %s\n"
               "Move the whole folder somewhere you can write to, such as Documents." % DATA)
         return 1
-    refresh_documents()
+    remove_old_documents()
     server = None
     for port in range(FIRST_PORT, FIRST_PORT + 20):
         try:

@@ -1,0 +1,154 @@
+# Changelog
+
+## 1.14.0 - 2026-12-25
+- Filter a scan from its column headings: Manufacturer, Model, Device type, Static or DHCP, Since last scan, Web page and Open ports. You can pick several choices at once.
+- Devices has the same filter in its Device column, for manufacturer, model and device type.
+- The lists above the tables for manufacturer, device type and "All devices" are gone, because the column filters cover them.
+- Settings, Profiles has one Profile list with a Rename button beside it. Renaming saves right away and leaves your other changes alone.
+- "Save as a new profile" asks for the new name.
+- The readme and changelog are now README.md and CHANGELOG.md, beside the launcher. The old .txt copies are removed.
+- About shows the date the version was built.
+- Settings puts each group of settings in its own box, and Delete profile is now apart from the save buttons.
+- The browser tab shows the version number.
+- On the Scan tab, Range to scan is now below Addresses.
+- "My name" for a device is now called "Custom name", including in exports.
+
+## 1.13.0 - 2026-12-25
+- New layout for About in Settings, with your files and the manufacturer list side by side. The changelog and readme are easier to read.
+- "Open data folder" in About opens it in File Explorer.
+- The version number beside the app's name opens About.
+- Appearance has a theme color and a text size.
+- A new install shows Getting started steps on the Scan tab. They go away once you have a saved scan. Settings, About can bring them back.
+- When a message mentions a section of Settings, select it to go there.
+- Settings marks Profiles when a profile file has a problem, and Manufacturers when the list is more than six months old.
+
+## 1.12.1 - 2026-12-25
+- Fixed "certificate verify failed" when updating the manufacturer list. If the website can't be confirmed at first, the app now asks Windows to check it, as a browser would. A website Windows doesn't trust is still refused.
+- Thin lines group the sections in Settings.
+
+## 1.12.0 - 2026-12-23
+- Settings, Backup lists your backups and can restore, download and delete them. They are kept in a backups folder beside the data folder. Restoring backs up your current data first. "Restore from a file" uses a backup from elsewhere.
+- Built-in rules shows each rule on its own line again, so you can see what each one looks for and where. Rules for the same device type still share one name.
+- The Profile section of Settings is now called Profiles.
+
+## 1.11.0 - 2026-12-23
+- The location follows your network. When you move to another building with the app open, the location changes to match when you return to the app. A location you pick or a range you type is kept until you move again.
+- If your network belongs to a location in another profile, the Scan tab says so and has a button to switch to it.
+- If your network changed just before you choose Start scan, the app asks which location to scan.
+- "All" replaces "Both". It scans the location's whole block, or its static and DHCP ranges together if no block is entered. It is chosen when the app starts and when the location or profile changes.
+- "Custom" is now only for a range you type. It starts from the range on screen.
+- Settings has Global rules, your own device rules for every profile. "Make a rule" on a device can save to them, instead of a copy in each profile.
+- Built-in rules shows each device type once, so renaming a type changes every rule for it. The Extron switcher row lists every model it looks for.
+- Epson, Panasonic, Sharp, NEC and Sony devices that answer PJLink are now named as projectors or displays, and HP and Epson devices that offer printing as printers.
+- In Settings, Scan settings comes right after Profile.
+- Your computer's own address now counts when matching a location, so a location is also found from a smaller network inside its DHCP range or whole block.
+
+## 1.10.0 - 2026-12-23
+- The app no longer comes with any one site's locations or device rules. New installs start with an empty profile named General. Your own profiles stay as they are in the data folder.
+- Example addresses and file names are general ones.
+
+## 1.9.0 - 2026-12-23
+- Settings has an About section with the version, what is new in it, where your data is kept, the readme and the full changelog. "Copy details" copies the version and computer details.
+
+## 1.8.0 - 2026-12-23
+- "Export to Excel" on the Devices page saves every device in the profile, with your names, notes, and first and last seen dates.
+- "Fill in empty DHCP ranges" in a profile's settings uses the rest of each whole block after the static range. Nothing is saved until you save the profile.
+- Choosing Custom no longer shows a note about the whole block coming from the old script.
+
+## 1.7.0 - 2026-12-23
+- Scans are kept in a folder for each profile, inside data\scans. Earlier scans move there the first time this version starts. Renaming a profile renames its folder. Versions before 1.7.0 can't see scans in these folders.
+
+## 1.6.2 - 2026-12-23
+- UniFi Protect cameras and UniFi consoles have their own device types, also in scans you already saved.
+- Shows the model of Samsung TVs, and of printers that announce it.
+- "Hide randomized MACs" on the Devices page leaves out phones and tablets that use a made-up MAC address. Ones with a name or notes stay, and scans still save them.
+- Renaming a profile also renames its file in data\profiles. Its scans, devices, names and rules stay with it.
+
+## 1.6.1 - 2026-12-23
+- A device that announces no name offers its hostname instead, as "Use hostname" under "My name".
+- TP-Link Deco and Archer devices are "Network equipment" again, not Kasa or Tapo smart home devices. This also corrects scans you already saved.
+
+## 1.6.0 - 2026-12-23
+- Drag a column heading to move the column, in scan results and on the Devices page. The order is remembered. "Reset columns" puts order and widths back.
+- "Use announced name" in a device's window fills in "My name" with the name the device gives itself.
+- Model comes right after the manufacturer, also in Excel and CSV exports.
+- Asks Kasa, Tapo, Google and Nest devices for their name and model in more ways, including one question to the whole local network. With any addresses to skip on that network, the network-wide question is not asked.
+- Shows the product name and model number of Rokus, such as "Roku Express 4K+ (3941X2)", also for ones with another company's network chip.
+- Click a TP-Link, Google or Roku device to see whether it answered. Kasa and Tapo devices are recognized even when they give no exact model.
+- A device opened from the Devices page no longer shows "undefined".
+- A computer running Spotify is no longer named "Spotify Desktop Launcher". Its own name is shown, also in scans you already saved.
+
+## 1.5.0 - 2026-12-23
+- Recognizes TP-Link Kasa and Tapo switches, plugs, lights, cameras and hubs, and shows their model. Older ones also give the name you chose in the Kasa app. The app only asks TP-Link devices, only reads, and never signs in.
+- Shows the model of Google Nest speakers and displays, Chromecasts and other Google Cast devices.
+- Filter by manufacturer in scan results and on the Devices page. Different registered names of one maker are grouped together.
+
+## 1.4.1 - 2026-12-23
+- Clearer layout for starting a scan: location first, then addresses and range, then a note on what will be scanned, then "Start scan". Warnings have their own line.
+- When a location has no DHCP range, no static range or neither, a link beside the address choices opens Settings at the right box.
+- The range, time and comparison under a scan's title are on separate lines, and "Scanning now" or "Stopped early" is beside the title.
+- Click a column heading on the Devices page to sort by it. Click again to reverse the order.
+- On the Devices page, names you have given are in the normal text color, so they stand out from "Add a name".
+- Press Enter to save a device's name, or Ctrl+Enter from its notes. "Add a name" puts the cursor in the name box.
+- Saving a profile no longer changes the location you had chosen.
+
+## 1.4.0 - 2026-12-23
+- Addresses to skip: each profile can list addresses or ranges that a scan never contacts. Listed devices at those addresses are not called missing.
+- Scan speed: choose Gentle, Normal or Thorough in Scan settings to fill in the numbers. You can still change each one.
+- Reset to defaults in Scan settings.
+- A "?" beside each scan setting explains what it does, when to change it and a suggested value.
+- "Since last scan" also says when nothing changed: "No change", or "Same IP" when a MAC address could not be read.
+- The tabs at the top have icons and outlines, and the open tab is filled in.
+- "Start scan" has its own line below the range and its note.
+- The "Thorough scan" box on the Scan tab moved to Scan settings as "Check silent addresses once more". The Thorough speed turns it on.
+
+## 1.3.0 - 2026-12-23
+- Better device types from hostnames: Crestron transmitters, receivers and graphics engines, Epson projectors named PROJ, and Extron switchers named SW4 or SW6.
+- Recognizes many more makers: home routers, phones, TVs, audio, headsets, watches, robot vacuums, garage doors, control systems, assistive listening, and more computers.
+- Devices that only show who made their Wi-Fi chip now say so.
+- First seen and last seen include the time when the date is today.
+- Motorola phones are no longer called computers, and "SMART Technologies" no longer matches companies with similar names.
+
+## 1.2.0 - 2026-12-23
+- See every built-in device rule under Settings, Built-in rules, with a search box. Change what a rule calls a device, or go back to the original. Changes apply to every profile and are kept when the app is updated.
+- "Make a rule" on a device turns something the scan found, such as its hostname or page title, into a device rule. It shows which devices the rule covers before you save it.
+- History shows which profile each scan belongs to.
+- Renaming a profile no longer breaks the comparison with its earlier scans.
+- Columns with nothing in them are hidden. Tick one under Columns to keep it.
+- Filter the scan results by device type, and History by profile.
+- The browser tab shows how far a scan is.
+- Settings, Backup saves all your data in one zip file.
+- "Range" in the scan results is now "Static or DHCP", and "Correct the manufacturer" is now "Set maker by MAC".
+- "Building" is now called "Location", so it also fits a home or a single room.
+- Choose which profile to edit under Settings, Profile, without changing the profile you scan with.
+- The app-only download includes the readme and changelog when they changed.
+
+## 1.1.0 - 2026-12-23
+- Faster scans. On your own network the app asks for MAC addresses first, reads details from many devices at once, and checks ports together.
+- Addresses that stay silent on your own network are checked again automatically, so the faster scan does not miss slow devices.
+- New Devices page: every device seen, with first and last seen dates.
+- Give devices your own names and notes. They follow the MAC address and are included in exports.
+- "Check again" rescans a single device.
+- The manufacturer list shows what would be added, renamed or removed, and which of your devices would change, before you apply it. Updates can be undone.
+- Compare shows when a listed device that did not answer was last seen.
+- Results and History show how long each scan took.
+- Columns in the scan results and on the Devices page can be resized. The widths are remembered and can be reset.
+- Choose Light, Dark or Use system setting under Settings, Appearance.
+- Settings opens as a popup from the cog at the top right, and warns before closing with unsaved changes.
+
+## 1.0.1 - 2026-12-21
+- Renamed from Ping Sweep to Network Scanner, including the .bat file, the readme and the names of exported files. Profiles, settings and saved scans are not affected.
+- Reads the names devices announce on the network (Bonjour and UPnP), such as "Living Room TV", with their maker and model when they give one. Shown in a new Announced name column.
+- Recognizes home devices again: Google/Nest, Amazon, Ecobee, Wemo, Wyze, smart lighting, Tuya, Nintendo, PlayStation and more.
+- Recognizes common campus devices: desk phones, intercoms and paging, door access, building and heating controls, clocks, payment and card terminals, barcode scanners, label printers, UPS units, servers and more.
+
+## 1.0.0 - 2026-12-21
+First version. Replaces the two earlier PingSweep scripts.
+- One app for every site, with a profile for each.
+- Results appear in the app as they are found, with search, filters, sorting and a choice of columns. Export to Excel or CSV.
+- Scans static, DHCP, both or any custom range. DHCP ranges start blank.
+- Finds devices that ignore ping when you are on the same network.
+- Reads device web pages that ask for a login, Extron and other service greetings, and PJLink projector names and models.
+- Compares a scan with the master Excel list without changing it, and exports missing details and undocumented devices.
+- Saves every scan and shows what changed since the last one.
+- MAC manufacturer list now includes the smaller IEEE blocks, can be updated from the internet, and accepts your own corrections. The AWIND prefix is already set to Crestron AirMedia.

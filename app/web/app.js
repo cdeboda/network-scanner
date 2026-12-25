@@ -58,6 +58,17 @@ function ask(title, text, yes, no = "Cancel") {
     box.showModal();
   });
 }
+// Asks for a name. Gives null when cancelled.
+function askName(title, label, value, yes) {
+  const box = $("#ask");
+  return new Promise(done => {
+    const name = el("input", { type: "text", value }), end = value => { box.close(); done(value); };
+    box.oncancel = () => done(null);
+    box.replaceChildren(el("h2", {}, title), el("form", { onsubmit: e => { e.preventDefault(); if (name.value.trim()) end(name.value.trim()); else name.focus(); } },
+      el("label", { class: "field" }, label, name), el("div", { class: "buttons" }, el("button", { type: "button", onclick: () => end(null) }, "Cancel"), el("button", { class: "primary" }, yes))));
+    box.showModal(); name.focus(); name.select();
+  });
+}
 const ipNumber = ip => ip.split(".").reduce((n, part) => n * 256 + Number(part), 0);
 const when = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
 // "Today, 2:42 PM", "Yesterday" or a count of days, with the exact time on hover.
@@ -106,6 +117,7 @@ function drawSetup() {
 
 /* ---------- tabs ---------- */
 function openTab(name) {
+  closeFilter(false);
   $$("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
   $$("main > section").forEach(s => s.hidden = s.id !== "tab-" + name);
   if (name === "scan") drawSetup();
@@ -284,7 +296,7 @@ async function follow(id) {
   scan = { id, state: "running", hosts: new Map(), notes: [], meta: {}, previous: null };
   $("#start").disabled = true; $("#stop").disabled = false;
   $("#progress").hidden = $("#results").hidden = false; $("#start-here").hidden = true;
-  $("#gone").hidden = true; $("#search").value = $("#show-type").value = $("#show-maker").value = ""; fillShow();
+  $("#gone").hidden = true; $("#search").value = ""; picked.hosts.clear();
   let since = 0, misses = 0;
   while (scan.id === id) {
     let r;
@@ -300,7 +312,7 @@ async function follow(id) {
       ? `${r.checked.toLocaleString()} of ${plural(r.total, "address", "addresses")} checked, ${plural(r.found, "device")} found`
       : `${plural(r.found, "device")} found, details read for ${r.described}`;
     $("#bar").value = r.progress;
-    document.title = `${Math.round(100 * r.progress)}% ${APP}`;
+    document.title = `${Math.round(100 * r.progress)}% ${tabName}`;
     if (r.hosts.length || r.removed.length || r.state !== "running") drawResults();
     if (r.state !== "running") {
       if (r.state === "error") say("The scan ended early: " + r.error, "error");
@@ -313,16 +325,17 @@ async function follow(id) {
     await new Promise(d => setTimeout(d, 600));
   }
   $("#start").disabled = false; $("#progress").hidden = true;
-  document.title = document.hidden ? "Scan finished \u00b7 " + APP : APP;
+  document.title = document.hidden ? "Scan finished \u00b7 " + tabName : tabName;
 }
 const APP = "Network Scanner";
-document.addEventListener("visibilitychange", () => { if (!document.hidden && scan?.state !== "running") document.title = APP; });
+let tabName = APP;  // with the version, once it is known
+document.addEventListener("visibilitychange", () => { if (!document.hidden && scan?.state !== "running") document.title = tabName; });
 async function openScan(id, quiet) {
   const r = await api("/api/scan/" + id);
   scan = { id, state: r.state, hosts: new Map(r.hosts.map(h => [h.ip, h])), notes: r.notes, meta: r, started: r.started, previous: r.previous };
   $("#results").hidden = false; $("#start-here").hidden = true;
-  if (!quiet) $("#search").value = $("#show-type").value = $("#show-maker").value = "";
-  fillShow(); drawResults();
+  if (!quiet) { $("#search").value = ""; picked.hosts.clear(); }
+  drawResults();
 }
 
 /* ---------- column order ---------- */
@@ -385,7 +398,7 @@ function nudgeColumn(table, key, step) {
   if (!target) return;
   moveColumn(name, key, target, step > 0);
   const now = $$("table").find(t => t.dataset.name === name);  // the Devices table is replaced when it is redrawn
-  $$("thead button", now)[now.keys.indexOf(key)]?.focus();
+  $$("thead .sort", now)[now.keys.indexOf(key)]?.focus();
 }
 
 /* ---------- column widths ---------- */
@@ -398,7 +411,7 @@ function sizable(table, name, keys) {
   $$("thead th", table).forEach((th, i) => th.append(el("span", { class: "grip", title: "Drag to resize. Double-click to fit.",
     onpointerdown: e => { if (e.button === 0) { e.preventDefault(); dragWidth(table, keys[i], e.clientX); } },
     ondblclick: () => fitWidth(table, i) })));
-  $$("thead button", table).forEach((b, i) => {
+  $$("thead .sort", table).forEach((b, i) => {
     b.title = "Click to sort. Drag to move this column, or press Shift with the left or right arrow key.";
     b.onpointerdown = e => { if (e.button === 0) dragColumn(table, keys[i], e.clientX); };
     b.onkeydown = e => {
@@ -453,7 +466,7 @@ $$("[data-reset]").forEach(b => b.onclick = () => {
 
 /* ---------- results table ---------- */
 const COLUMNS = [
-  ["ip", "IP address", true], ["myName", "My name", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["model", "Model", true], ["hostname", "Hostname", true],
+  ["ip", "IP address", true], ["myName", "Custom name", true], ["mac", "MAC address", true], ["vendor", "Manufacturer", true], ["model", "Model", true], ["hostname", "Hostname", true],
   ["announced", "Announced name", true],
   ["type", "Device type", true], ["range", "Static or DHCP", true], ["change", "Since last scan", true], ["web", "Web page", true],
   ["portNames", "Open ports", false], ["title", "Page title", false], ["server", "Web server", false], ["cert", "Certificate", false],
@@ -468,27 +481,112 @@ const isShown = key => !hidden().has(key) && (forced().has(key) || !scan || scan
 const sinceLast = h => changeOf(h) || scan.previous?.same[h.ip] || "";
 const valueOf = (h, key) => key === "change" ? sinceLast(h) : h[key] ?? "";
 
-function fillShow() {
-  $("#show").replaceChildren(...[["", "All devices"], ["Static", "Static range"], ["DHCP", "DHCP range"], ["changed", "Changed since last scan"],
-    ["unknown", "Unknown manufacturer"], ["web", "Has a web page"]]
-    .filter(([v]) => v !== "changed" || scan?.previous).map(([v, t]) => el("option", { value: v }, t)));
-}
 // One maker often has several registered names, such as TP-LINK TECHNOLOGIES CO.,LTD. and TP-Link Systems Inc.
 const maker = h => {
   const name = h.vendor || "Unknown";
   return name.replace(/[\s,.]+(inc|incorporated|llc|ltd|limited|co|corp|corporation|company|gmbh|ag|technology|technologies|systems)\b\.?(?=$|[\s,.])/gi, "").replace(/[\s,.]+$/, "") || name;
 };
-function fillFilter(box, all, names, busy) {
-  // Rebuilt only when the list changes, so an open dropdown is left alone. Names that differ only in case count as one.
-  const counts = new Map(), chosen = box.value;
-  names.forEach(t => { const k = "t:" + t.toLowerCase(), row = counts.get(k) || [t, 0]; row[1]++; counts.set(k, row); });
-  const rows = [...counts].sort((a, b) => a[1][0].localeCompare(b[1][0])), key = JSON.stringify(rows);
-  if (box.dataset.key === key || (busy && document.activeElement === box)) return;
-  box.dataset.key = key;
-  box.replaceChildren(el("option", { value: "" }, all), ...rows.map(([k, [t, n]]) => el("option", { value: k }, `${t} (${n})`)));
-  box.value = counts.has(chosen) ? chosen : "";
+
+/* ---------- column filters ---------- */
+// "of" gives what a device can be picked by. A device can have more than one, such as its open ports.
+const MADE_BY = { key: "vendor", label: "Manufacturer", of: h => [maker(h)] };
+const MODEL = { key: "model", label: "Model", of: h => [h.model || "No model"] };
+const TYPE = { key: "type", label: "Device type", of: h => [h.type || "Unknown"] };
+const FILTERS = {
+  hosts: [MADE_BY, MODEL, TYPE,
+    { key: "range", label: "Static or DHCP", of: h => [h.range || "Neither"] },
+    { key: "change", label: "Since last scan", of: h => [sinceLast(h).replace(/^Was at .*/, "IP changed") || "Not compared"] },
+    { key: "web", label: "Web page", of: h => [h.web ? "Has a web page" : "No web page"] },
+    { key: "portNames", label: "Open ports", of: h => h.portNames ? h.portNames.split(", ") : ["None"] }],
+  devices: [MADE_BY, MODEL, TYPE].map(f => ({ ...f, column: "device" }))  // these share one column there
+};
+const filtersFor = (name, column) => FILTERS[name].filter(f => (f.column || f.key) === column);
+const picked = { hosts: new Map(), devices: new Map() };  // filter key: the choices ticked, in lower case
+const pickKey = text => text.toLowerCase();
+const passes = (name, h) => FILTERS[name].every(f => !picked[name].has(f.key) || f.of(h).some(t => picked[name].get(f.key).has(pickKey(t))));
+// Every choice with its number of devices. Names that differ only in case count as one.
+function choicesFor(filter, all) {
+  const counts = new Map();
+  all.forEach(h => filter.of(h).forEach(t => { const row = counts.get(pickKey(t)) || [t, 0]; row[1]++; counts.set(pickKey(t), row); }));
+  return [...counts].sort((a, b) => a[1][0].localeCompare(b[1][0], undefined, { numeric: true }));
 }
-const passes = (box, name) => !box.value || box.value === "t:" + name.toLowerCase();
+// Forgets choices that no device has any more, so a filter can't hide everything unseen.
+function tidyPicks(name, all) {
+  for (const [key, set] of picked[name]) {
+    const has = new Set(choicesFor(FILTERS[name].find(f => f.key === key), all).map(c => c[0]));
+    set.forEach(k => { if (!has.has(k)) set.delete(k); });
+    if (!set.size) picked[name].delete(key);
+  }
+}
+const FUNNEL = () => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", "M1 2h14L9.6 8.6V14l-3.2-1.8V8.6z");
+  svg.append(path);
+  return svg;
+};
+let filterMenu = null;  // the open list: { name, column, node }
+const filterButton = () => filterMenu && $(`table[data-name=${filterMenu.name}] [data-filter=${filterMenu.column}]`);
+// The parts of a heading: the button that sorts, and the filter where the column has one.
+function heading(name, column, label, onclick) {
+  const filters = filtersFor(name, column), on = filters.some(f => picked[name].has(f.key));
+  return [el("button", { class: "sort" + (filters.length ? " filtered" : ""), onclick }, label),
+    filters.length ? el("button", { type: "button", class: "filter" + (on ? " on" : ""), "data-filter": column, title: "Filter", "aria-haspopup": "dialog",
+      "aria-expanded": String(filterMenu?.name === name && filterMenu.column === column),
+      "aria-label": `Filter by ${filters.map(f => f.label.toLowerCase()).join(", ")}${on ? " (on)" : ""}`,
+      onclick: () => filterMenu?.name === name && filterMenu.column === column ? closeFilter() : openFilter(name, column) }, FUNNEL()) : null];
+}
+function closeFilter(focus = true) {
+  if (!filterMenu) return;
+  const button = filterButton();
+  filterMenu.node.remove(); filterMenu = null;
+  button?.setAttribute("aria-expanded", "false");
+  if (focus) button?.focus();
+}
+function openFilter(name, column) {
+  closeFilter(false);
+  const all = name === "hosts" ? [...scan.hosts.values()] : listedDevices(), filters = filtersFor(name, column);
+  const list = el("div", { class: "list" }, filters.map(f => el("div", { role: "group", "aria-label": f.label }, filters.length > 1 ? el("strong", {}, f.label) : null,
+    choicesFor(f, all).map(([key, [text, count]]) => el("label", {}, el("input", { type: "checkbox", checked: !!picked[name].get(f.key)?.has(key), onchange: e => {
+      const set = picked[name].get(f.key) || new Set();
+      if (e.target.checked) set.add(key); else set.delete(key);
+      if (set.size) picked[name].set(f.key, set); else picked[name].delete(f.key);
+      redraw(name);
+    } }), el("span", {}, text), el("span", { class: "count" }, count.toLocaleString()))))));
+  const node = el("div", { class: "filter-menu", role: "dialog", "aria-label": `Filter by ${filters.map(f => f.label.toLowerCase()).join(", ")}`,
+    onkeydown: e => { if (e.key === "Escape") { e.preventDefault(); closeFilter(); } },
+    onfocusout: e => { if (e.relatedTarget && !node.contains(e.relatedTarget) && !e.relatedTarget.closest("[data-filter]")) closeFilter(false); } },
+    list, el("div", { class: "ends" },
+      el("button", { type: "button", class: "plain", onclick: () => { filters.forEach(f => picked[name].delete(f.key)); $$("input", list).forEach(i => i.checked = false); redraw(name); } }, "Clear"),
+      el("button", { type: "button", class: "primary", onclick: () => closeFilter() }, "Done")));
+  document.body.append(node);
+  filterMenu = { name, column, node };
+  filterButton()?.setAttribute("aria-expanded", "true");
+  placeFilter();
+  $("input", list)?.focus({ preventScroll: true });
+}
+// Under its heading. Called again after each redraw, because the table may have moved or lost the column.
+function placeFilter() {
+  if (!filterMenu) return;
+  const button = filterButton();
+  if (!button) return closeFilter(false);
+  const at = button.closest("th").getBoundingClientRect(), { node } = filterMenu, width = node.getBoundingClientRect().width;
+  node.style.left = (Math.max(8, Math.min(at.left, document.documentElement.clientWidth - width - 8)) + scrollX) / scale() + "px";
+  node.style.top = (at.bottom + 4 + scrollY) / scale() + "px";
+}
+document.addEventListener("pointerdown", e => { if (filterMenu && !filterMenu.node.contains(e.target) && !e.target.closest("[data-filter]")) closeFilter(false); });
+document.addEventListener("scroll", e => { if (filterMenu && e.target !== document && !filterMenu.node.contains(e.target)) placeFilter(); }, true);
+window.addEventListener("resize", placeFilter);
+// Says above the table what is filtered, which is also how to clear the filter of a hidden column.
+function drawPicks(name, all, shown) {
+  const box = $(`#${name}-picks`), on = FILTERS[name].filter(f => picked[name].has(f.key));
+  box.hidden = !on.length;
+  fill(box, on.map(f => {
+    const names = choicesFor(f, all).filter(c => picked[name].get(f.key).has(c[0])).map(c => c[1][0]);
+    return el("span", { class: "pick", title: names.join("\n") }, `${f.label}: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`,
+      el("button", { type: "button", "aria-label": `Clear the ${f.label.toLowerCase()} filter`, onclick: () => { closeFilter(false); picked[name].delete(f.key); redraw(name); } }, "\u00d7"));
+  }), on.length ? el("span", { class: "muted", role: "status" }, `Showing ${shown.toLocaleString()} of ${plural(all.length, "device")}`) : null);
+  placeFilter();
+}
 function drawColumns() {
   $("#columns > div").replaceChildren(...ordered("hosts", COLUMNS).map(([key, label]) => el("label", { class: "check" },
     el("input", { type: "checkbox", checked: isShown(key), onchange: tryDo(async e => {
@@ -515,21 +613,16 @@ function drawResults() {
   $("#to-compare").disabled = $("#export").inert = scan.state === "running";
   $$("#export a").forEach(a => a.href = `/api/export/${scan.id}/${a.dataset.export}`);
 
+  if (scan.state !== "running") tidyPicks("hosts", hosts);
   const cols = ordered("hosts", COLUMNS).filter(c => isShown(c[0]) && (c[0] !== "change" || scan.previous));
   $("#hosts thead").replaceChildren(el("tr", {}, cols.map(([key, label]) => el("th", {
     "aria-sort": sort.key === key ? (sort.dir > 0 ? "ascending" : "descending") : undefined },
-    el("button", { onclick: () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; drawResults(); } },
-      label + (sort.key === key ? (sort.dir > 0 ? " \u25B4" : " \u25BE") : ""))))));
+    heading("hosts", key, label + (sort.key === key ? (sort.dir > 0 ? " \u25B4" : " \u25BE") : ""),
+      () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; drawResults(); })))));
 
-  const words = $("#search").value.toLowerCase().split(/\s+/).filter(Boolean), show = $("#show").value;
-  fillFilter($("#show-type"), "All device types", hosts.map(h => h.type), scan.state === "running");
-  fillFilter($("#show-maker"), "All manufacturers", hosts.map(maker), scan.state === "running");
+  const words = $("#search").value.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = hosts.filter(h => {
-    if ((show === "Static" || show === "DHCP") && h.range !== show) return false;
-    if (!passes($("#show-type"), h.type) || !passes($("#show-maker"), maker(h))) return false;
-    if (show === "changed" && !changeOf(h)) return false;
-    if (show === "unknown" && h.vendor && h.vendor !== "Unknown") return false;
-    if (show === "web" && !h.web) return false;
+    if (!passes("hosts", h)) return false;
     const text = COLUMNS.map(([k]) => valueOf(h, k)).join(" ").toLowerCase();
     return words.every(w => text.includes(w));
   });
@@ -546,6 +639,7 @@ function drawResults() {
     : scan.state === "running" ? "No devices found yet." : "Nothing answered in this range. Check that this computer is connected to the right network.";
   const gone = scan.previous?.gone || [];
   sizable($("#hosts"), "hosts", cols.map(c => c[0]));
+  drawPicks("hosts", hosts, rows.length);
   $("#gone").hidden = !gone.length;
   $("#gone summary").textContent = `${plural(gone.length, "device")} from the last scan did not answer this time`;
   $("#gone ul").replaceChildren(...gone.map(h => el("li", {}, [h.ip, h.mac, h.hostname, h.model || h.vendor].filter(Boolean).join("  \u00b7  "))));
@@ -560,7 +654,7 @@ function cell(h, key) {
   if (key === "type" && !h.complete && scan.state === "running") return el("td", { class: "muted" }, "Checking\u2026");
   return el("td", { class: ["mac", "ttl", "rtt"].includes(key) ? "num" : "long" }, String(v));
 }
-$("#search").oninput = $("#show").onchange = $("#show-type").onchange = $("#show-maker").onchange = drawResults;
+$("#search").oninput = drawResults;
 $("#to-compare").onclick = () => { compareId = scan.id; openTab("compare"); };
 document.addEventListener("click", e => $$("details.menu[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest("a")) d.open = false; }));
 
@@ -597,7 +691,7 @@ function showDevice(h, naming = false) {
     if (!$("#tab-devices").hidden) await showDevices();
   };
   fill(box, el("h2", {}, h.myName ? `${h.myName} (${h.ip})` : h.ip),
-    h.id && el("div", { class: "numbers" }, el("label", { class: "field" }, "My name", name)),
+    h.id && el("div", { class: "numbers" }, el("label", { class: "field" }, "Custom name", name)),
     h.id && use && el("div", { class: "row" }, use),
     h.id && el("label", { class: "field", style: "margin-top:8px" }, "My notes", note),
     h.id && el("div", { class: "row" }, save, !h.mac && el("span", { class: "muted" }, "No MAC address, so these stay with this IP address in this profile.")),
@@ -707,7 +801,7 @@ function alertIn(box, text) {
 
 /* ---------- all devices ---------- */
 let known = [], knownSort = { key: "lastSeen", dir: -1 };
-const KNOWN = [["myName", "My name"], ["ip", "IP address"], ["mac", "MAC address"], ["device", "Device"], ["lastSeen", "Last seen"], ["firstSeen", "First seen"], ["note", "My notes"]];
+const KNOWN = [["myName", "Custom name"], ["ip", "IP address"], ["mac", "MAC address"], ["device", "Device"], ["lastSeen", "Last seen"], ["firstSeen", "First seen"], ["note", "My notes"]];
 function sortKnown(key, dir) {
   knownSort = { key, dir };
   const order = $("#devices-order");
@@ -719,15 +813,16 @@ async function showDevices() {
   known = await api("/api/devices?profile=" + encodeURIComponent(S.settings.activeProfile));
   drawDevices();
 }
+const listedDevices = () => S.settings.hideRandom ? known.filter(d => d.myName || d.note || d.vendor !== "Private or randomized MAC") : known;
 function drawDevices() {
   const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), { key, dir } = knownSort;
   $("#devices-hide").checked = S.settings.hideRandom;
   $("#devices-export").disabled = !known.length;
   $("#devices-export").title = `Every device in this profile, with your names, notes and dates${S.settings.hideRandom ? ", except the hidden ones" : ""}. A search or filter does not change it.`;
-  const listed = S.settings.hideRandom ? known.filter(d => d.myName || d.note || d.vendor !== "Private or randomized MAC") : known;
-  fillFilter($("#devices-maker"), "All manufacturers", listed.map(maker));
+  const listed = listedDevices();
+  tidyPicks("devices", listed);
   const rows = listed.filter(d => {
-    if (!passes($("#devices-maker"), maker(d))) return false;
+    if (!passes("devices", d)) return false;
     const text = [d.myName, d.note, ...d.ips, d.mac, d.vendor, d.hostname, d.announced, d.model, d.type].join(" ").toLowerCase();
     return words.every(w => text.includes(w));
   });
@@ -741,6 +836,7 @@ function drawDevices() {
   });
   $("#devices-title").textContent = `${profile().name}: ${plural(listed.length, "device")}${listed.length < known.length ? `, ${known.length - listed.length} hidden` : ""}`;
   const box = $("#devices-body");
+  if (!rows.length) drawPicks("devices", listed, 0);
   if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, listed.length ? "No devices match this search or filter." : known.length ? "Every device here has a randomized MAC address and is hidden." : "Run a scan with this profile and its devices will be listed here."));
   const cols = ordered("devices", KNOWN);
   const cells = d => ({
@@ -752,15 +848,16 @@ function drawDevices() {
   });
   box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
     el("thead", {}, el("tr", {}, cols.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },
-      el("button", { onclick: () => {
+      heading("devices", k, label + (key === k ? (dir > 0 ? " \u25B4" : " \u25BE") : ""), () => {
         sortKnown(k, key === k ? -dir : k.endsWith("Seen") ? -1 : 1);  // dates start with the newest
-        $$("thead button", box)[cols.findIndex(c => c[0] === k)]?.focus();
-      } }, label + (key === k ? (dir > 0 ? " \u25B4" : " \u25BE") : "")))))),
+        $$("thead .sort", box)[cols.findIndex(c => c[0] === k)]?.focus();
+      }))))),
     el("tbody", {}, rows.map(d => el("tr", { class: "click", onclick: e => { if (!e.target.closest("button")) showDevice(d); } },
       (row => cols.map(c => row[c[0]]))(cells(d))))))));
   sizable($("table", box), "devices", cols.map(c => c[0]));
+  drawPicks("devices", listed, rows.length);
 }
-$("#devices-search").oninput = $("#devices-maker").onchange = drawDevices;
+$("#devices-search").oninput = drawDevices;
 $("#devices-export").onclick = () => location.href = "/api/export/devices.xlsx?profile=" + encodeURIComponent(S.settings.activeProfile);
 $("#devices-hide").onchange = tryDo(async e => {
   S.settings.hideRandom = e.target.checked; drawDevices();
@@ -936,7 +1033,7 @@ function goSettings(name, find) {
   if (!$("#settings").open) openSettings();
   openSection(name); outline(find?.());
 }
-const contents = name => JSON.stringify($$("input:not([type=search]), select:not([data-pick])", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
+const contents = name => JSON.stringify($$("input:not([type=search], [data-pick]), select:not([data-pick])", $("#set-" + name)).map(i => i.type === "checkbox" ? i.checked : i.value));
 const unsaved = () => Object.keys(SECTIONS).filter(n => n in saved && contents(n) !== saved[n]);
 function markUnsaved() {
   const names = unsaved();
@@ -982,13 +1079,16 @@ $("#settings").addEventListener("click", () => setTimeout(markUnsaved));
 $("#settings").addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); closeSettings(); } });
 $("#settings").addEventListener("cancel", e => { if (e.target === e.currentTarget) { e.preventDefault(); closeSettings(); } });
 
+// A titled box around one group of settings, and the row of buttons at the end of a section.
+const panel = (title, ...children) => { const box = el("section", { class: "panel" }); fill(box, el("h3", {}, title), ...children); return box; };
+const footer = (...children) => el("div", { class: "row footer" }, ...children);
 function drawLook() {
   const pick = (key, look, choices) => choices.map(([value, label, dot]) => el("label", { class: "check" },
     el("input", { type: "radio", name: key, value, checked: value === (S.settings[key] || choices[0][0]), onchange: tryDo(async () => {
       applyLook({ [look]: value });
       S.settings = await api("/api/settings", { [key]: value });
     }) }), dot && el("span", { class: "dot", "data-color": value }), label));
-  const group = (label, choices, across) => [el("h3", {}, label), el("div", { class: "choices" + (across ? " across" : ""), role: "radiogroup", "aria-label": label }, choices)];
+  const group = (label, choices, across) => panel(label, el("div", { class: "choices" + (across ? " across" : ""), role: "radiogroup", "aria-label": label }, choices));
   const sizes = [["small", "Small"], ["default", "Default"], ["large", "Large"], ["xlarge", "Extra large"]];
   const names = el("div", { "aria-hidden": "true" }, sizes.map(([, label]) => el("span", {}, label)));
   const show = () => { [...names.children].forEach((n, i) => n.classList.toggle("now", i === +slider.value)); slider.setAttribute("aria-valuetext", sizes[slider.value][1]); };
@@ -1000,11 +1100,10 @@ function drawLook() {
     }) });
   slider.value = Math.max(0, sizes.findIndex(([value]) => value === (S.settings.textSize || "default")));
   show();
-  fill($("#set-look"), el("h2", {}, "Appearance"),
+  fill($("#set-look"), el("h2", {}, "Appearance"), el("p", { class: "muted" }, "Changes apply right away and are kept when the app is updated."),
     group("Theme", pick("theme", "choice", [["system", "Use system setting"], ["light", "Light"], ["dark", "Dark"]])),
     group("Theme color", pick("themeColor", "color", [["default", "Default", true], ["blue", "Blue", true], ["green", "Green", true], ["purple", "Purple", true], ["orange", "Orange", true], ["gray", "Gray", true]]), true),
-    el("h3", {}, "Text size"), el("div", { class: "sizes" }, slider, names),
-    el("p", { class: "muted" }, "Changes apply right away and are kept when the app is updated."));
+    panel("Text size", el("div", { class: "sizes" }, slider, names)));
 }
 const fileSize = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`;
 async function drawData() {
@@ -1045,31 +1144,27 @@ async function drawData() {
     await refresh(rows); say(`${name} is in the list below.`);
     await restore(rows.find(b => b.name === name));
   }) });
-  fill(box, el("h2", {}, "Backup"),
-    el("p", {}, "Saves your profiles, rules, corrections, device names and notes, settings and scans in one zip file. Your Excel list is not included."),
-    el("div", { class: "row" }, make, el("button", { type: "button", onclick: () => file.click() }, "Restore from a file"), file),
-    el("h3", {}, "Your backups"), list,
-    el("p", { class: "muted" }, "These are in the backups folder, beside the data folder. They are on the same drive as the app, so download a copy to keep somewhere else. A backup lists the devices on your networks, so keep it private."));
+  fill(box, el("h2", {}, "Backup"), panel("Back up or restore",
+    el("p", { class: "muted" }, "Saves your profiles, rules, corrections, device names and notes, settings and scans in one zip file. Your Excel list is not included."),
+    el("div", { class: "row" }, make, el("button", { type: "button", onclick: () => file.click() }, "Restore from a file"), file)),
+    panel("Your backups", list,
+    el("p", { class: "muted" }, "These are in the backups folder, beside the data folder. They are on the same drive as the app, so download a copy to keep somewhere else. A backup lists the devices on your networks, so keep it private.")));
   await refresh();
 }
 // The readme and changelog are plain text with underlined headings, lists, and names followed by a wide gap and a text.
 function formatted(text) {
-  const out = [], lines = text.replace(/\r/g, "").split("\n");
-  let open = null;  // what an indented line, or the next line of a paragraph, belongs to
-  const into = tag => { if (out.at(-1)?.localName !== tag || !open) out.push(el(tag)); return out.at(-1); };
-  lines.forEach((line, i) => {
-    const under = lines[i + 1] || "", words = line.trim().replace(/\s+/g, " ");
+  // **bold** and `code` inside a line. Everything else stays as text.
+  const inline = line => line.split(/(\*\*.+?\*\*|`[^`]+`)/).filter(Boolean).map(part =>
+    /^\*\*.+\*\*$/.test(part) ? el("strong", {}, part.slice(2, -2)) : /^`.+`$/.test(part) ? el("code", {}, part.slice(1, -1)) : part);
+  const out = [], add = (tag, item) => { if (out.at(-1)?.localName !== tag) out.push(el(tag)); out.at(-1).append(item); };
+  for (const line of text.split(/\r?\n/)) {
     let m;
-    if (/^(-+|=+)$/.test(line)) return;
-    if (!words) { if (open?.localName === "p") open = null; return; }
-    if (/^=+$/.test(under)) return;  // the title, which the page already shows
-    if (/^-+$/.test(under)) { out.push(el("h4", {}, words === words.toUpperCase() ? words[0] + words.slice(1).toLowerCase() : words)); open = null; }
-    else if (m = line.match(/^- (.+)/)) into("ul").append(open = el("li", {}, m[1]));
-    else if (m = line.match(/^\d+\. (.+)/)) into("ol").append(open = el("li", {}, m[1]));
-    else if (m = line.match(/^(?: {2})?(\S.*?) {2,}(\S.*)/)) into("dl").append(el("dt", {}, m[1]), open = el("dd", {}, m[2]));
-    else if (open && (open.localName === "p" || line[0] === " ")) open.append(" " + words);
-    else out.push(open = el("p", {}, words));
-  });
+    if (!line.trim() || /^# /.test(line)) continue;  // the page already shows the title
+    if (m = line.match(/^#+ (.+)/)) out.push(el("h4", {}, ...inline(m[1])));
+    else if (m = line.match(/^- (.+)/)) add("ul", el("li", {}, ...inline(m[1])));
+    else if (m = line.match(/^\d+\. (.+)/)) add("ol", el("li", {}, ...inline(m[1])));
+    else out.push(el("p", {}, ...inline(line)));
+  }
   return out;
 }
 async function drawAbout() {
@@ -1077,21 +1172,21 @@ async function drawAbout() {
   let about;
   try { about = await api("/api/about"); }
   catch (e) { return fill(box, el("h2", {}, "About"), el("p", {}, el("strong", {}, `Network Scanner ${S.version}`)), small(e.message)); }
-  // The newest entry in the changelog: "1.8.0  (2026-12-23)", a line of dashes, then what changed.
-  const [, version, released, changes] = about.changelog.match(/^(\d[\d.]*) +\((.+)\)\r?\n-+\r?\n([^]*?)(?=\r?\n\r?\n\d|\s*$(?![^]))/m) || [];
-  const current = version === S.version, day = text => /^\d{4}-\d\d-\d\d$/.test(text) ? new Date(text + "T12:00").toLocaleDateString([], { dateStyle: "medium" }) : text;
+  // The newest entry in the changelog: "## 1.8.0 - 2026-12-23", then what changed.
+  const [, version, changes] = about.changelog.replace(/\r/g, "").match(/^## (\S+).*\n([^]*?)(?=\n## |$(?![^]))/m) || [];
+  const current = version === S.version || version === "Unreleased", day = text => /^\d{4}-\d\d-\d\d$/.test(text) ? new Date(text + "T12:00").toLocaleDateString([], { dateStyle: "medium" }) : text;
   const versions = [`Python ${about.python}`, `openpyxl ${about.openpyxl}`, about.system];
   const details = [`Network Scanner ${S.version}`, `Data: ${S.dataFolder}`, `App: ${about.app}`, `Manufacturer list: ${v.date || "unknown date"}, ${plural(v.count, "entry", "entries")}, ${v.source}`,
     `Saved: ${plural(S.scans.length, "scan")}, ${plural(Object.keys(S.profiles).length, "profile")}`, ...versions];
   const file = (title, text) => text && el("details", {}, el("summary", {}, title), el("div", { class: "file", tabindex: 0 }, ...formatted(text)));
   fill(box, el("h2", {}, "About"),
-    el("p", {}, el("strong", {}, `Network Scanner ${S.version}`), current ? ` · ${/^\d/.test(released) ? "released " : ""}${day(released)}` : ""),
+    el("p", {}, el("strong", {}, `Network Scanner ${S.version}`), about.built && ` · ${/^\d/.test(about.built) ? "built " : ""}${day(about.built)}`),
     small("Finds the devices on a network and shows what they are. It runs only on this computer, and nothing about your devices is ever sent anywhere."),
     !setupSeen && el("button", { type: "button", id: "show-setup", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", { gettingStarted: "show" });
       openTab("scan"); await closeSettings();
     }) }, "Show the Getting started steps"),
-    current && el("details", {}, el("summary", {}, `What's new in ${version}`), ...formatted(changes)),
+    current && el("details", {}, el("summary", {}, `What's new in ${S.version}`), ...formatted(changes)),
     el("div", { class: "columns" },
       el("div", {}, el("strong", {}, "Your files"), small(`Data: ${S.dataFolder}`, el("br"), `App: ${about.app}`),
         about.canOpen && el("button", { type: "button", title: "Opens the folder in File Explorer", onclick: tryDo(() => api("/api/open-data", {})) }, "Open data folder")),
@@ -1102,15 +1197,40 @@ async function drawAbout() {
 let editing = "";  // the profile being edited, which need not be the one in use
 function drawProfile() {
   if (!S.profiles[editing]) editing = S.settings.activeProfile;
-  const key = editing, p = S.profiles[key] || profile(), inUse = key === S.settings.activeProfile;
+  const key = editing, inUse = key === S.settings.activeProfile;
+  let p = S.profiles[key] || profile();
   const pick = el("select", { "data-pick": true, onchange: tryDo(async () => {
     const next = pick.value;
     pick.value = key;
     if (contents("profile") !== saved.profile && !await ask("Discard unsaved changes?", `Your changes to ${p.name} are not saved.`, "Discard changes", "Keep editing")) return;
     editing = next; drawProfile();
-  }) }, profileOptions());
-  pick.value = key;
-  const name = el("input", { type: "text", value: p.name });
+  }) });
+  // The list of profiles, which turns into a box for the name while renaming.
+  const picker = el("div", { class: "row picker" });
+  const showPicker = () => {
+    pick.replaceChildren(...profileOptions()); pick.value = key;
+    // Renaming saves the whole profile, so one that could not be read is left alone.
+    fill(picker, el("label", { class: "field" }, "Profile", pick), !p.problem && el("button", { type: "button", id: "rename-profile", onclick: rename }, "Rename"));
+  };
+  const rename = () => {
+    const name = el("input", { type: "text", value: p.name, "data-pick": true });
+    const back = () => { showPicker(); $("#rename-profile")?.focus(); };
+    const save = el("button", { type: "button", class: "primary", onclick: tryDo(async () => {
+      if (name.value.trim() === p.name) return back();
+      // Sent with what was last saved, so other changes on screen stay unsaved.
+      const r = await api("/api/profile/save", { key, profile: { ...p, name: name.value } });
+      S.profiles = r.profiles; p = S.profiles[key];
+      if (inUse) fillProfile(true); else listProfiles();
+      back(); say("Renamed the profile.");
+    }) }, "Save name");
+    name.onkeydown = e => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save.click(); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); }
+    };
+    fill(picker, el("label", { class: "field" }, "Profile name", name), save, el("button", { type: "button", onclick: back }, "Cancel"));
+    name.focus(); name.select();
+  };
+  showPicker();
   const buildings = editor([{ key: "name", label: "Location" }, { key: "static", label: "Static range", hint: "192.168.1.0/24" }, { key: "dhcp", label: "DHCP range", hint: "Not entered" },
     { key: "block", label: "Whole block" }, { key: "note", label: "Note" }], p.buildings, "Add location");
   // The rest of the whole block after the static range. Only fills in boxes, so it can be checked before saving.
@@ -1136,17 +1256,21 @@ function drawProfile() {
     drawProfile();
   };
   fill($("#set-profile"), el("h2", {}, "Profiles"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
-    Object.entries(S.profiles).filter(([k, other]) => k !== key && other.problem).map(([, other]) => el("div", { class: "note" }, `The file for ${other.name} has a problem. Pick it under "Profile to edit" to see what is wrong.`)),
+    Object.entries(S.profiles).filter(([k, other]) => k !== key && other.problem).map(([, other]) => el("div", { class: "note" }, `The file for ${other.name} has a problem. Pick it in the Profile list to see what is wrong.`)),
     el("p", { class: "muted" }, "A profile holds one site's locations and their address ranges. Ranges can be a network (192.168.1.0/24), a span (192.168.2.0-192.168.7.254), or several separated by commas."),
-    el("label", { class: "field", style: "max-width:340px;margin-bottom:12px" }, "Profile to edit", pick),
+    picker,
     el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
-    el("label", { class: "field", style: "max-width:340px" }, "Profile name", name), el("h3", {}, "Locations"), buildings.node,
+    panel("Locations", buildings.node,
     el("div", { class: "row" }, el("button", { type: "button", onclick: fillDhcp }, "Fill in empty DHCP ranges"),
-      el("span", { class: "muted" }, "Uses the rest of each whole block after the static range. Check with IT that DHCP really uses it.")),
-    el("h3", {}, "Addresses to skip"), el("label", { class: "field" }, "Scans with this profile never contact these addresses or ranges. Separate them with commas.", skip),
-    el("h3", {}, "Device rules"), el("p", { class: "muted" }, "Rules for this profile only. They are checked first, before your global rules and the built-in ones."), rules.node,
-    el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => { await store(key, name.value); say("Saved the profile."); }) }, "Save profile"),
-      el("button", { onclick: tryDo(async () => { await store("", name.value === p.name ? p.name + " copy" : name.value); say("Made a new profile. You are now editing it."); }) }, "Save as a new profile"),
+      el("span", { class: "muted" }, "Uses the rest of each whole block after the static range. Check with IT that DHCP really uses it."))),
+    panel("Addresses to skip", el("label", { class: "field" }, "Scans with this profile never contact these addresses or ranges. Separate them with commas.", skip)),
+    panel("Device rules", el("p", { class: "muted" }, "Rules for this profile only. They are checked first, before your global rules and the built-in ones."), rules.node),
+    footer(el("button", { class: "primary", onclick: tryDo(async () => { await store(key, p.name); say("Saved the profile."); }) }, "Save profile"),
+      el("button", { onclick: tryDo(async () => {
+        const name = await askName("Save as a new profile", "Name for the new profile", p.name + " copy", "Save");
+        if (name === null) return;
+        await store("", name); say("Made a new profile. You are now editing it.");
+      }) }, "Save as a new profile"),
       el("button", { class: "plain", onclick: tryDo(async () => {
         if (!await ask("Delete this profile?", `${p.name} and its ${plural(p.buildings.length, "location")} will be removed. Saved scans are kept.`, "Delete", "Keep it")) return;
         const r = await api("/api/profile/delete", { key });
@@ -1228,12 +1352,12 @@ function drawVendors() {
     if (scan && scan.state !== "running") await openScan(scan.id, true);
     drawVendors(); say("Went back to the earlier list.");
   }) }, "Undo last update");
-  $("#set-vendors").replaceChildren(el("h2", {}, "MAC manufacturers"),
+  $("#set-vendors").replaceChildren(el("h2", {}, "MAC manufacturers"), panel("IEEE list",
     el("p", {}, `${v.count.toLocaleString()} prefixes, dated ${v.date || "unknown"} (${v.source}).`),
     ...(oldList() ? [el("div", { class: "note" }, "This list is more than six months old, so newer devices may have no manufacturer. Choose Check for updates to get the latest one.")] : []),
-    el("p", { class: "muted" }, "This downloads the full public list from IEEE and shows what would change. Nothing changes until you choose Apply. Your devices' MAC addresses are never sent anywhere."), el("div", { class: "row" }, update, undo || ""),
-    el("h3", {}, "Your corrections"), el("p", { class: "muted" }, "These win over the IEEE list and are kept when the list or the app is updated."), fixes.node,
-    el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
+    el("p", { class: "muted" }, "This downloads the full public list from IEEE and shows what would change. Nothing changes until you choose Apply. Your devices' MAC addresses are never sent anywhere."), el("div", { class: "row" }, update, undo || "")),
+    panel("Your corrections", el("p", { class: "muted" }, "These win over the IEEE list and are kept when the list or the app is updated."), fixes.node),
+    footer(el("button", { class: "primary", onclick: tryDo(async () => {
       S.corrections = await api("/api/corrections", { items: fixes.read() });
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       drawVendors(); say("Saved your corrections.");
@@ -1281,7 +1405,7 @@ function drawScanSettings() {
     node.id = "scan-" + k;
     return el("div", { class: "field", style }, el("span", { class: "with-tip" }, el("label", { for: node.id }, label), tip(k, tipFor(k))), node);
   };
-  const text = (k, label) => field(k, label, el("input", { type: "text", "data-s": k, value: s[k] }), "margin-top:12px");
+  const text = (k, label) => field(k, label, el("input", { type: "text", "data-s": k, value: s[k] }));
   const number = (k, label) => field(k, label, el("input", { type: "text", inputmode: "numeric", "data-s": k, value: s[k], oninput: () => showSpeed() }));
   const check = (k, label) => el("div", { class: "check", style: "margin-top:12px" },
     el("input", { type: "checkbox", id: "scan-" + k, "data-s": k, checked: s[k], onchange: () => showSpeed() }), el("span", {}, el("label", { for: "scan-" + k }, label), " ", tip(k, tipFor(k))));
@@ -1297,13 +1421,15 @@ function drawScanSettings() {
     speed.value = SPEEDS.map(x => x[0]).find(n => Object.entries(speeds[n]).every(([k, v]) => String(read(k)) === String(v))) || "custom";
   };
   box.replaceChildren(el("h2", {}, "Scan settings"),
-    field("speed", "Scan speed", speed, "max-width:340px;margin-bottom:12px"),
-    el("div", { class: "numbers" }, number("workers", "Addresses checked at once"), number("pingTimeout", "Ping wait (ms)"), number("pingAttempts", "Ping attempts"),
-      number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
-    check("extraCheck", "Check silent addresses once more (slower)"),
-    text("ports", "Ports to check"), text("reservedWords", "Words that mark a row in your list as reserved or not deployed"),
-    check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, Google, Nest, Roku and Samsung TVs). The app never signs in or changes a device."),
-    el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
+    panel("Speed", el("p", { class: "muted" }, "Pick a speed, or change the numbers yourself."),
+      field("speed", "Scan speed", speed, "max-width:340px;margin-bottom:12px"),
+      el("div", { class: "numbers" }, number("workers", "Addresses checked at once"), number("pingTimeout", "Ping wait (ms)"), number("pingAttempts", "Ping attempts"),
+        number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
+      check("extraCheck", "Check silent addresses once more (slower)")),
+    panel("What to ask devices", text("ports", "Ports to check"),
+      check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, Google, Nest, Roku and Samsung TVs). The app never signs in or changes a device.")),
+    panel("Your Excel list", text("reservedWords", "Words that mark a row in your list as reserved or not deployed")),
+    footer(el("button", { class: "primary", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, read(i.dataset.s)])));
       drawScanSettings(); say("Saved the scan settings.");
     }) }, "Save scan settings"),
@@ -1324,6 +1450,8 @@ $("#quit").onclick = tryDo(async () => {
 tryDo(async () => {
   S = await api("/api/state");
   $("#version").textContent = S.version;
+  tabName = `${APP} ${S.version}`;
+  document.title = tabName;
   fillProfile(); drawColumns(); openTab("scan");
   try {
     const restored = sessionStorage.getItem("restored");

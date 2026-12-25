@@ -278,12 +278,13 @@ class App:
     def about(self):
         """The parts of Settings > About that the page does not already have."""
         docs = {}
-        for name in ("README", "CHANGELOG"):
+        for name, path in (("readme", "../README.md"), ("changelog", "../CHANGELOG.md"), ("built", "VERSION.txt")):
             try:
-                with open(os.path.join(self.app_dir, "docs", name + ".txt"), encoding="utf-8") as handle:
-                    docs[name.lower()] = handle.read()
+                with open(os.path.join(self.app_dir, *path.split("/")), encoding="utf-8") as handle:
+                    docs[name] = handle.read()
             except OSError:
-                docs[name.lower()] = ""
+                docs[name] = ""
+        docs["built"] = "".join(docs["built"].splitlines()[1:2]).strip()  # after the version
         return dict(docs, python="%d.%d.%d" % sys.version_info[:3], system=osnet.system_name(),
                     openpyxl=openpyxl.__version__, app=self.app_dir, canOpen=hasattr(os, "startfile"))
 

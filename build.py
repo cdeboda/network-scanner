@@ -1,14 +1,14 @@
 """Build both release zips.  python3 build.py [output folder] [--last FULL_ZIP] [--python NUPKG]
 
 output folder    where the zips go (default: out)
---last FULL_ZIP  the last release's full zip. The app-only zip then gets README.txt and
-                 CHANGELOG.txt only when they changed. Without it, it always gets both.
+--last FULL_ZIP  the last release's full zip. The app-only zip then gets README.md
+                 and the launcher only when they changed. Without it, it always gets both.
 --python NUPKG   a copy of the Python package you downloaded yourself. It is checked the same way.
 
 The python folder comes from the official Windows package that the Python Software Foundation
 publishes on nuget.org. To move to another Python version, change PYTHON_VERSION and PYTHON_SHA256.
 """
-import argparse, hashlib, os, sys, urllib.request, zipfile
+import argparse, hashlib, os, re, sys, urllib.request, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYTHON_VERSION = "3.13.17"
 PYTHON_SHA256 = "dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5"
@@ -23,7 +23,7 @@ def app_files():
             yield path, os.path.relpath(path, HERE).replace(os.sep, "/")
 def read(path):
     data = open(path, "rb").read()
-    if path.endswith((".bat", ".txt")):  # Notepad and cmd expect Windows line endings
+    if path.endswith((".bat", ".txt", ".md")):  # Notepad and cmd expect Windows line endings
         data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
     return data
 def python_package(path):
@@ -47,20 +47,22 @@ def last_docs(last):
     if not last:
         return {}
     with zipfile.ZipFile(last) as before:
-        return {name: before.read("Network Scanner/" + name) for name in ("README.txt", "CHANGELOG.txt")}
+        return {name[len("Network Scanner/"):]: before.read(name) for name in before.namelist() if name.count("/") == 1}
 def main(out, last=None, nupkg=None):
     nupkg, before = python_package(nupkg), last_docs(last)
-    version = open(os.path.join(HERE, "app", "VERSION")).read().strip()
+    version, date = open(os.path.join(HERE, "app", "VERSION.txt")).read().split()
+    newest = re.search(r"(?m)^## (.+)$", open(os.path.join(HERE, "CHANGELOG.md"), encoding="utf-8").read()).group(1)
+    if newest != "%s - %s" % (version, date):
+        sys.exit("The newest entry in CHANGELOG.md is \"%s\", but app/VERSION.txt says %s, %s." % (newest, version, date))
     os.makedirs(out, exist_ok=True)
     full, small = (os.path.join(out, n % version) for n in ("Network-Scanner-%s-full.zip", "Network-Scanner-%s-app-only.zip"))
     with zipfile.ZipFile(full, "w", zipfile.ZIP_DEFLATED) as f, zipfile.ZipFile(small, "w", zipfile.ZIP_DEFLATED) as s:
         for path, name in app_files():
             s.writestr(name, read(path)); f.writestr("Network Scanner/" + name, read(path))
-        f.writestr("Network Scanner/Network Scanner.bat", read(os.path.join(HERE, "Network Scanner.bat")))
-        for name in ("README.txt", "CHANGELOG.txt"):
-            text = read(os.path.join(HERE, "app", "docs", name))
+        for name in ("Network Scanner.bat", "README.md", "CHANGELOG.md"):
+            text = read(os.path.join(HERE, name))
             f.writestr("Network Scanner/" + name, text)
-            if text != before.get(name):
+            if name == "CHANGELOG.md" or text != before.get(name):
                 s.writestr(name, text)
         f.writestr(zipfile.ZipInfo("Network Scanner/data/"), b"")
         with zipfile.ZipFile(nupkg) as package:

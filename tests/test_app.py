@@ -486,17 +486,19 @@ class Web(unittest.TestCase):
             for name in names:
                 if name == "vendors.tsv": continue
                 with open(os.path.join(folder, name), encoding="utf-8") as handle: self.assertNotRegex(name + handle.read(), words)
+        for name in ("README.md", "CHANGELOG.md"):
+            with open(os.path.join(os.path.dirname(APP), name), encoding="utf-8") as handle: self.assertNotRegex(handle.read(), words)
         self.assertEqual(os.listdir(os.path.join(DEF, "profiles")), ["general.json"])
     def test_about(self):
-        about = json.loads(self.call("/api/about")[1]); version = open(os.path.join(os.path.dirname(DEF), "VERSION")).read().strip()
-        self.assertIn("NETWORK SCANNER", about["readme"]); self.assertRegex(about["changelog"], r"(?m)\A[^\d]*%s  \(.+\)$" % re.escape(version)); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"]); self.assertEqual(about["app"], APP); self.assertRegex(about["openpyxl"], r"^3\."); self.assertFalse(about["canOpen"])
+        about = json.loads(self.call("/api/about")[1]); version = open(os.path.join(os.path.dirname(DEF), "VERSION.txt")).readline().strip()
+        self.assertIn("# Network Scanner", about["readme"]); self.assertRegex(about["changelog"], r"\A# Changelog\s+## (Unreleased|%s - \d{4}-\d\d-\d\d)\n" % re.escape(version)); self.assertRegex(about["built"], r"^(unreleased|\d{4}-\d\d-\d\d)$"); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"]); self.assertEqual(about["app"], APP); self.assertRegex(about["openpyxl"], r"^3\."); self.assertFalse(about["canOpen"])
         self.assertEqual(self.call("/api/open-data", {})[0], 400)
         with mock.patch("os.startfile", create=True) as start: self.assertEqual(self.call("/api/open-data", {"path": "C:/Windows"})[0], 200); start.assert_called_once_with(self.data)
     def test_devices_export(self):
         r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
         self.app.store.save_scan(r); self.app.devices.add(r); known = json.loads(self.call("/api/devices?profile=general")[1]); mine = next(d for d in known if d["ip"] == "10.66.0.7")
         self.call("/api/device", {"id": mine["id"], "name": "My iPad", "note": ""}); get = lambda: load_workbook(io.BytesIO(self.call("/api/export/devices.xlsx?profile=general")[1]))
-        book = get(); rows = [x for x in book["Devices"].iter_rows(values_only=True)]; self.assertEqual(rows[0][:4], ("IP", "My Name", "MAC Address", "MAC Manufacturer")); self.assertEqual(len(rows), len(known) + 1)
+        book = get(); rows = [x for x in book["Devices"].iter_rows(values_only=True)]; self.assertEqual(rows[0][:4], ("IP", "Custom Name", "MAC Address", "MAC Manufacturer")); self.assertEqual(len(rows), len(known) + 1)
         ips = [x[0] for x in rows[1:] if x[0].startswith("10.66.")]; self.assertEqual(ips, ["10.66.0.5", "10.66.0.7", "10.66.0.9"]); row = next(x for x in rows if x[0] == "10.66.0.9"); self.assertIn("=cmd|x", row); self.assertEqual(row[-1], "2026-12-21 10:00:00")
         self.assertTrue(all(c.data_type != "f" for line in book["Devices"].iter_rows() for c in line))
         self.call("/api/settings", {"hideRandom": True}); book = get(); self.call("/api/settings", {"hideRandom": False}); self.assertEqual([x[0] for x in book["Devices"].iter_rows(values_only=True) if x[0].startswith("10.66.")], ["10.66.0.7", "10.66.0.9"])
