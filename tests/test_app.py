@@ -69,6 +69,19 @@ class Vendor(unittest.TestCase):
             v.preview(); v.cancel(); self.assertEqual(v.info()["count"], before["count"])
         finally: vendors.SOURCES = old; srv.shutdown()
 
+    def test_certificate(self):
+        """Only a certificate Python can't confirm goes to Windows, and Windows has the last word."""
+        import ssl, urllib.error
+        rows = ("Assignment,Organization Name\n" + "".join('%06X,Co %d\n' % (i, i) for i in range(10))).encode(); fetch = lambda: vendors.Vendors._fetch("MA-L", "https://x/y", 6, 10)
+        bad = urllib.error.URLError(ssl.SSLCertVerificationError(1, "self-signed certificate")); fake = mock.Mock(wraps=os); fake.name = "nt"
+        with mock.patch.object(vendors, "os", fake), mock.patch("urllib.request.urlopen", side_effect=bad), mock.patch.object(vendors.winhttp, "get") as get:
+            get.return_value = rows; self.assertEqual(len(fetch()), 10)
+            get.side_effect = vendors.winhttp.NotTrusted("x"); self.assertRaisesRegex(vendors.UpdateError, "real IEEE website", fetch)
+            get.side_effect = OSError("Windows network error 1"); self.assertRaisesRegex(vendors.UpdateError, "Could not reach", fetch)
+            get.reset_mock()
+            with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("no network")): self.assertRaisesRegex(vendors.UpdateError, "no network", fetch)
+            get.assert_not_called()
+
 class Rules(unittest.TestCase):
     def test_types(self):
         t = lambda user=(), **k: CLS.device_type(host("1.1.1.1", **k), user)[0]

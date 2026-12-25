@@ -55,35 +55,35 @@
       "static": "10.40.64.0/24",
       "dhcp": "",
       "block": "10.40.64.1-10.40.71.254",
-      "note": ""
+      "note": "Building H"
     },
     {
       "name": "Guest House",
       "static": "10.40.72.0/24",
       "dhcp": "",
       "block": "10.40.72.1-10.40.79.254",
-      "note": ""
+      "note": "Building I"
     },
     {
       "name": "Annex",
-      "static": "10.50.32.0/24",
+      "static": "10.40.80.0/24",
       "dhcp": "",
-      "block": "10.50.32.1-10.50.39.254",
-      "note": ""
+      "block": "10.40.80.1-10.40.87.254",
+      "note": "Building J"
     },
     {
       "name": "Child Care",
       "static": "10.40.88.0/24",
       "dhcp": "",
       "block": "10.40.88.1-10.40.95.254",
-      "note": ""
+      "note": "Building K"
     },
     {
       "name": "Harbor Campus",
       "static": "10.40.96.0/24",
       "dhcp": "",
       "block": "10.40.96.1-10.40.103.254",
-      "note": ""
+      "note": "Building L"
     }
   ],
   "rules": []

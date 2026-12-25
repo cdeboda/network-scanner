@@ -1,6 +1,13 @@
 NETWORK SCANNER CHANGELOG
 =========================
 
+1.12.1  (2026-12-25)
+--------------------
+- Fixed "certificate verify failed" when updating the manufacturer list. If the
+  website can't be confirmed at first, the app now asks Windows to check it, as
+  a browser would. A website Windows doesn't trust is still refused.
+- Thin lines group the sections in Settings.
+
 1.12.0  (2026-12-23)
 --------------------
 - Settings, Backup lists your backups and can restore, download and delete them.

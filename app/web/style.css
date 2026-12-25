@@ -123,6 +123,7 @@ a.button { display: inline-block; background: var(--accent); color: var(--accent
 .settings-top h2 { margin: 0; }
 #settings-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
 #settings-nav button { border-color: transparent; background: none; text-align: left; }
+#settings-nav hr { width: calc(100% - 26px); margin: 6px 13px; border: 0; border-top: 1px solid var(--line); }
 #settings-nav button:hover { background: var(--row); }
 #settings-nav button[aria-current=true] { background: var(--soft); font-weight: 600; }
 #settings-nav button.unsaved::after { content: " \2022 unsaved"; color: var(--warn); font-weight: 400; font-size: 13px; }

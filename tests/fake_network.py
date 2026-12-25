@@ -1,3 +1,8 @@
+"""A pretend building network for trying scans: Linux, as root.  python3 fake_network.py
+
+Then run the app inside it:  ip netns exec pc python3 ../app/main.py
+It removes every existing network namespace first.
+"""
 import subprocess as sp,json,os
 HERE=os.path.dirname(os.path.abspath(__file__))
 if not os.path.exists(HERE+'/test-key.pem'): sp.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','3650','-subj','/CN=fake device','-keyout',HERE+'/test-key.pem','-out',HERE+'/test-cert.pem'],check=True,stderr=sp.DEVNULL)

@@ -9,11 +9,13 @@ import io
 import os
 import re
 import secrets
+import ssl
 import threading
 import urllib.error
 import urllib.request
 from datetime import datetime
 
+from . import winhttp
 from .netutil import is_local_mac, norm_mac
 
 SOURCES = (
@@ -23,6 +25,7 @@ SOURCES = (
 )
 PRIVATE = "Private registration"
 RANDOM = "Private or randomized MAC"
+MAX_BYTES = 40_000_000
 
 
 def _plain(name):
@@ -172,11 +175,21 @@ class Vendors:
     @staticmethod
     def _fetch(name, url, size, minimum):
         # IEEE refuses requests that do not look like a browser.
-        request = urllib.request.Request(url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "text/csv,*/*"})
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "text/csv,*/*"}
         try:
-            with urllib.request.urlopen(request, timeout=60) as reply:
-                raw = reply.read(40_000_000)
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as reply:
+                    raw = reply.read(MAX_BYTES)
+            except urllib.error.URLError as error:
+                if not (isinstance(error.reason, ssl.SSLCertVerificationError) and os.name == "nt"):
+                    raise
+                # Python only knows the certificates already on this computer. Windows also gets missing ones
+                # from Microsoft, as it does for a browser, and still refuses a website it can't trust.
+                raw = winhttp.get(url, headers, MAX_BYTES)
+        except winhttp.NotTrusted:
+            raise UpdateError("Windows could not confirm that this is the real IEEE website, so nothing was downloaded. "
+                              "Your current list was kept. Antivirus software or a network filter that checks secure "
+                              "websites can cause this. Check the computer's date, or try another network.")
         except urllib.error.HTTPError as error:
             raise UpdateError("The IEEE website answered with error %d for the %s list. "
                               "Your current list was kept. Try again later." % (error.code, name))
