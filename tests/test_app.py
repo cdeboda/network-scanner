@@ -491,8 +491,9 @@ class Web(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(DEF, "profiles")), ["general.json"])
     def test_about(self):
         about = json.loads(self.call("/api/about")[1]); version = open(os.path.join(os.path.dirname(DEF), "VERSION.txt")).readline().strip()
-        self.assertIn("# Network Scanner", about["readme"]); self.assertRegex(about["changelog"], r"\A# Changelog\s+## (Unreleased|%s - \d{4}-\d\d-\d\d)\n" % re.escape(version)); self.assertRegex(about["built"], r"^(unreleased|\d{4}-\d\d-\d\d)$"); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"]); self.assertEqual(about["app"], APP); self.assertRegex(about["openpyxl"], r"^3\."); self.assertFalse(about["canOpen"])
-        self.assertEqual(self.call("/api/open-data", {})[0], 400)
+        self.assertIn("# Network Scanner", about["readme"]); self.assertRegex(about["changelog"], r"\A# Changelog\s+## (Unreleased|%s - \d{4}-\d\d-\d\d)\n" % re.escape(version)); self.assertRegex(about["built"], r"^(unreleased|\d{4}-\d\d-\d\d)$"); self.assertTrue(about["python"].startswith("3.")); self.assertTrue(about["system"]); self.assertEqual(about["app"], APP); self.assertRegex(about["openpyxl"], r"^3\."); self.assertEqual(about["canOpen"], hasattr(os, "startfile"))  # only Windows has it
+        with mock.patch("os.startfile", create=True, side_effect=OSError("no")): self.assertEqual(self.call("/api/open-data", {})[0], 400)
+        if not hasattr(os, "startfile"): self.assertEqual(self.call("/api/open-data", {})[0], 400)
         with mock.patch("os.startfile", create=True) as start: self.assertEqual(self.call("/api/open-data", {"path": "C:/Windows"})[0], 200); start.assert_called_once_with(self.data)
     def test_devices_export(self):
         r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
