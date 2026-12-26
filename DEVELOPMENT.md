@@ -20,7 +20,7 @@ python3 build.py
 ```
 
 `build.py` puts the full and app-only zips in `out`.
-In `CHANGELOG.md`, start each entry for a new feature with `**New:**`. Leave fixes and changes unlabeled.
+In `CHANGELOG.md`, start each entry for a new feature with `**New:**` and put it before the others. Leave fixes and changes unlabeled.
 Before a build, put the version and date in `app/VERSION.txt` and rename "Unreleased" in `CHANGELOG.md` to match, such as `## 1.2.3 - 2026-01-31`.
 `build.py` stops if they differ. It needs Python 3 and nothing else.
 The `python` folder is not in the repository. `build.py` downloads the official [Windows Python package](https://www.nuget.org/packages/python),
