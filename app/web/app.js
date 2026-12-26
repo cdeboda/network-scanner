@@ -1318,7 +1318,7 @@ function drawGlobal() {
     el("p", { class: "muted" }, "Your own rules for every profile, including ones you add later. They are kept when the app is updated."),
     el("p", { class: "muted" }, "A profile's own device rules are checked first, then these, then the built-in rules."),
     rules.node,
-    el("div", { class: "row" }, el("button", { class: "primary", "data-save": "global", onclick: tryDo(async () => {
+    footer(el("button", { class: "primary", "data-save": "global", onclick: tryDo(async () => {
       S.globalRules = await api("/api/global-rules", { items: filledRules(rules.read()) });
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       drawGlobal(); say("Saved the global rules.");
@@ -1351,7 +1351,9 @@ function drawRules() {
   fill($("#set-rules"), el("h2", {}, "Built-in rules"),
     el("p", { class: "muted" }, "Checked in the order of the numbers, and the first match decides the device type. Change what a device type is called here. Your changes apply to every profile and are kept when the app is updated."),
     el("p", { class: "muted" }, "To look for different text, add your own rule under Profiles or Global rules. Your own rules are checked first."),
-    el("div", { class: "toolbar" }, search, el("button", { class: "primary", "data-save": "rules", onclick: tryDo(async () => {
+    el("div", { class: "toolbar" }, search),
+    el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["Order", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), rows.map(x => x.row))), none,
+    footer(el("button", { class: "primary", "data-save": "rules", onclick: tryDo(async () => {
       const kept = Object.fromEntries(Object.entries(names).filter(([id]) => !S.builtInRules.some(r => r.id === id)));
       for (const { input, r } of rows) { const name = input.value.trim(); if (name && name !== r.type) r.ids.forEach(id => kept[id] = name); }
       S.settings = await api("/api/settings", { typeNames: kept });
@@ -1359,8 +1361,7 @@ function drawRules() {
       const find = search.value; drawRules();
       if (find) { const box = $("#set-rules [type=search]"); box.value = find; box.dispatchEvent(new Event("input")); }
       say("Saved the device types.");
-    }) }, "Save device types")),
-    el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["Order", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), rows.map(x => x.row))), none);
+    }) }, "Save device types")));
   drawn("rules");
 }
 

@@ -128,7 +128,7 @@ tr.click { cursor: pointer; }
 .preview { margin: 14px 0; } .preview ul { max-height: calc(18vh / var(--scale, 1)); overflow: auto; }
 a.button { display: inline-block; background: var(--accent); color: var(--accent-text); border-radius: 6px; padding: 7px 13px; font-weight: 600; text-decoration: none; }
 .icon { padding: 5px 7px; line-height: 0; }
-#settings { width: min(1120px, calc(96vw / var(--scale, 1))); height: min(880px, calc(94vh / var(--scale, 1))); max-width: none; max-height: none; padding: 0; overflow: hidden; }
+#settings { width: min(1120px, calc(96vw / var(--scale, 1))); height: min(1000px, calc(94vh / var(--scale, 1))); max-width: none; max-height: none; padding: 0; overflow: hidden; }
 #settings[open] { display: grid; grid-template: auto minmax(0, 1fr) / 226px minmax(0, 1fr); }
 .settings-top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--line); }
 .settings-top h2 { margin: 0; }
@@ -210,8 +210,9 @@ tr.outlined { outline-offset: -2px; background: var(--soft) !important; }
 #settings-body .panel > :last-child { margin-bottom: 0; } .panel > div > .row:last-child { margin-bottom: 0; }
 #settings-body h2 { margin-bottom: 10px; } .picker + .muted { margin-bottom: 14px; }
 .footer { border-top: 1px solid var(--line); padding-top: 14px; margin: 0; } .footer .plain { margin-left: auto; }
-#set-scan .footer { position: sticky; bottom: -18px; padding-bottom: 18px; margin-bottom: -18px; background: var(--card); } /* in view on short screens too */
-#set-scan input, #set-scan .help { scroll-margin-bottom: 76px; } /* so tabbing never leaves one behind the buttons */
+#settings-body .footer { position: sticky; bottom: -18px; z-index: 1; padding-bottom: 18px; margin-bottom: -18px; background: var(--card); } /* the save buttons always show */
+#set-global .footer, #set-rules .footer { margin-top: 16px; }
+#settings-body > div > :not(.footer) :is(input, select, textarea, button, .help) { scroll-margin-bottom: 76px; } /* so tabbing never leaves one behind the buttons */
 .range { max-width: 560px; }
 /* Column filters */
 th .sort.filtered { padding-right: 44px; }

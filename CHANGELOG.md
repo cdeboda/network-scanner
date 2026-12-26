@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.1 - 2026-12-25
+- The Settings window is taller, so Profiles fits without scrolling when a profile has one location.
+- The Save buttons in Settings, and Delete profile, stay at the bottom of the window while you scroll. Save device types moved there from the top.
+
 ## 1.15.0 - 2026-12-25
 - The top bar, with the tabs, Profile, Settings and Quit, stays in view when you scroll. So do messages such as "Saved."
 - The column headings on Scan and Devices stay in view above a long list, with their sorting and filters.
