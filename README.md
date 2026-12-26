@@ -58,6 +58,23 @@ Phones and tablets often use a made-up MAC address and change it, so one can be 
 
 Names and notes follow a device by its MAC address, even when its IP changes. When the MAC cannot be read (another network), they stay with the IP address. Some phones and laptops change their MAC, and then appear as a new device.
 
+## Finding a free IP address
+
+"Free IPs" goes through a location's static range and sorts every address by what your saved scans and your Excel list say about it:
+
+- **Likely free:** No finished scan got an answer, and your list has no device there
+- **Used before:** Quiet now, but something answered earlier. It may only be turned off
+- **In use, not in your list:** Something answered, so don't assign it
+- **In your list, never seen:** Your list has a device there that no scan has seen
+- **Reserved:** Your list marks it as reserved
+- **Not scanned:** No finished scan has covered it. A scan you stop early counts only for the devices it found
+
+Addresses on the profile's skip list, in the DHCP range, or ending in .0 or .255 are left out. So are listed devices that have answered.
+
+A device that is turned off looks the same as an empty address. Before you assign one, type it in "Check addresses" and choose Check now, which contacts up to 256 addresses at a time. Click an address or range in the list to put it in the box, or hold Ctrl to add it to what is there. Nothing is contacted until you choose Check now, and your saved scans and Excel list are not changed. A device that answers is added to Devices.
+
+It also works without an Excel list, using only the scans.
+
 ## Comparing with your master list
 
 Open "Compare with list" and choose the Excel file, or enter its location so the app rereads it when it changes. The app only reads the file and never changes it. Its contents are not copied into the app's folders.

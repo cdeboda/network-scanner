@@ -3,7 +3,7 @@ import zlib, csv, hashlib, http.server, io, json, os, re, shutil, socket, struct
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from unittest import mock
-from core import compare, devices, export, fingerprint, netutil as n, rules, scanner, vendors, workbook
+from core import compare, devices, export, fingerprint, netutil as n, rules, scanner, vendors, workbook, free
 from core.rules import Classifier
 from core.server import App, Handler, Server
 from core.store import Store, StoreError
@@ -307,6 +307,30 @@ class ArpFirst(unittest.TestCase):
                 s = scanner.Scan({"range": "10.0.0.1"}, dict(conf, portList=[], extraCheck=on), lambda h: h); s.thread.start(); s.thread.join(30)
             self.assertEqual((s.state, stages), ("done", ["first"] + ["thorough"] * on))
 
+class Free(unittest.TestCase):
+    def look(self, scans, rows=(), known=(), rng="10.40.8.0/24", probed=None, **k):
+        self.h = free.History(scans, known); self.items = free.assess(n.parse_ranges(rng), self.h, probed or {}, free.list_rows(book(rows) if rows else None), **k); return {i["ip"].split(".")[-1]: i for i in self.items}
+    def test_groups(self):
+        a = rec([host("10.40.8.10", "00-05-A6-00-00-01"), host("10.40.8.11", "00-05-A6-00-00-02"), host("10.40.8.12"), host("10.40.8.13")], rng="10.40.8.0/24", started="2026-12-01T10:00:00")
+        b = rec([host("10.40.8.10", "00-05-A6-00-00-01"), host("10.40.8.13")], rng="10.40.8.1-100", started="2026-12-02T10:00:00")
+        rows = [["10.40.8.10", "00-05-A6-00-00-01", "amp", "", "", "", "", "", ""], ["10.40.8.20", "", "tv", "", "", "", "", "12", ""], ["10.40.8.21", "", "", "", "", "Display", "", "", WORDS.split(",")[0]], ["10.40.8.30", "", "", "", "", "", "", "204", ""]]
+        known = [dict(host("10.40.8.99", "00-05-A6-00-00-02"), ips=["10.40.8.99"], lastSeen="2026-12-02T10:00:00")]
+        r = self.look([a, b], rows, known, skip=n.parse_ranges("10.40.8.5"), dhcp=n.parse_ranges("10.40.8.200-254")); st = lambda x: r[x]["status"]
+        self.assertEqual([st(x) for x in ("10", "11", "12", "13", "20", "21", "30", "5", "200", "7", "150")], ["taken", "before", "before", "unlisted", "listed", "reserved", "free", "skip", "dhcp", "free", "free"])
+        self.assertEqual((r["11"]["now"], r["7"]["scans"], r["150"]["scans"], r["99"]["status"]), ("10.40.8.99", 2, 1, "unlisted"))
+        s = free.summary(self.items, self.h, n.parse_ranges("10.40.8.0/24")); self.assertEqual((s["scans"], s["last"], sum(s["counts"].values()), s["total"]), (2, "2026-12-02T10:00:00", 254, 254))
+        self.assertIn(("10.40.8.30", "10.40.8.30", 1, "Room 204"), [(x["first"], x["last"], x["count"], x["hint"]) for x in s["groups"]["free"]]); self.assertEqual(sum(x["count"] for x in s["groups"]["free"]), s["counts"]["free"])
+        self.assertIn(b"10.40.8.30,Likely free,2", export.free_csv(self.items)); self.assertTrue(export.free_xlsx(self.items, [("a", "b")]))
+    def test_not_scanned_is_never_free(self):
+        stopped = rec([host("10.40.8.10")], rng="10.40.8.0/24", state="cancelled"); r = self.look([stopped]); self.assertEqual((r["10"]["status"], r["11"]["status"], self.h.scans), ("unlisted", "unscanned", []))
+        self.assertEqual(self.look([])["9"]["status"], "unscanned"); edge = self.look([rec([], rng="10.40.8.0-10.40.9.255")], rng="10.40.8.250-10.40.9.3"); self.assertEqual((edge["255"]["status"], edge["0"]["status"], edge["1"]["status"]), ("edge", "edge", "free"))
+        self.assertRaises(n.RangeError, self.look, [], rng="10.0.0.0/8")
+    def test_check_now(self):
+        a = rec([host("10.40.8.10")], rng="10.40.8.0/24"); late = "2026-12-22T09:00:00"
+        r = self.look([a], probed={"10.40.8.10": (late, None), "10.40.8.11": (late, host("10.40.8.11")), "10.40.8.12": (late, None)}); self.assertEqual([r[x]["status"] for x in ("10", "11", "12")], ["before", "unlisted", "free"])
+        self.assertEqual(self.look([], probed={"10.40.8.12": (late, None)})["12"]["status"], "free")
+        a["hosts"][0]["silent"] = late; self.assertEqual(self.look([a])["10"]["status"], "before")
+
 class Restore(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(); self.data = os.path.join(self.root, "data"); os.mkdir(self.data); self.app = App(APP, self.data, "t"); self.b = self.app.backups
@@ -416,6 +440,13 @@ class Web(unittest.TestCase):
         self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.1"}); self.assertEqual(mine(), "after switch")  # checking a device again keeps it
         self.assertEqual((note("x" * 201)[0], note("x", "nope")[0], mine()), (400, 400, "after switch")); self.assertEqual((note("")[0], mine()), (200, None))
         self.app.refreshing = True; self.assertEqual(note("x")[0], 400); self.app.refreshing = False
+        q = "?range=127.0.0.1-9&dhcp=&profile=example-campus"; f = json.loads(self.call("/api/free" + q)[1]); self.assertEqual((f["counts"]["unscanned"], f["counts"]["free"], f["scans"]), (8, 0, 1))
+        before = self.app.store.scan(sid); c = json.loads(self.call("/api/free/check", {"range": "127.0.0.1-2", "profileKey": "example-campus"})[1]); self.assertEqual(([i["ip"] for i in c["items"]], c["checked"]), (["127.0.0.1", "127.0.0.2"],) * 2); self.assertTrue(c["items"][0]["live"]); self.assertEqual(self.app.store.scan(sid), before)
+        self.assertEqual([self.call("/api/free/check", {"range": x})[0] for x in ("8.8.8.8", "10.0.0.0/22", "", "x")], [400] * 4); self.assertEqual(json.loads(self.call("/api/free/look?range=10.0.0.0/22&profile=x")[1])["items"], [])
+        self.assertEqual([self.call("/api/export/free." + x + q + "&place=Main")[0] for x in ("csv", "xlsx")], [200, 200]); self.app.probed.clear()
+        with mock.patch.object(self.app, "skip_list", lambda key: "10.0.0.5, 127.0.0.2"), mock.patch.object(scanner.Scan, "_discover", lambda *a: None):  # skipped addresses count toward the limit
+            self.assertEqual([self.call("/api/free/check", {"range": x})[0] for x in ("10.0.0.0-10.0.1.0", "10.0.0.0-255")], [400, 200]); c = json.loads(self.call("/api/free/check", {"range": "127.0.0.2-3"})[1]); self.assertEqual((c["checked"], c["items"][0]["status"]), (["127.0.0.3"], "skip"))
+        self.app.probed.clear()
         self.app.devices.add(rec([host("127.0.0.2", "00-05-A6-01-02-03")], started="2026-12-01T10:00:00", profileKey="example-campus"))
         old, self.app.current_book = self.app.current_book, lambda: book([["127.0.0.2", "00-05-A6-01-02-03", "amp", "", "", "", "", "", ""]])
         r = json.loads(self.call("/api/scan/" + sid)[1]); r["ranges"] = n.parse_ranges("127.0.0.1-3"); r["range"] = "127.0.0.1-127.0.0.3"; self.app.store.save_scan(r)

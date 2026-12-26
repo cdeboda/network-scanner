@@ -22,7 +22,7 @@ def device_id(mac, ip, profile):
 class Devices:
     def __init__(self, path, old_scans):
         """old_scans yields saved scans, oldest first. Used once, to fill a new file."""
-        self.path, self.lock = path, threading.RLock()
+        self.path, self.lock, self.stamp = path, threading.RLock(), 0
         try:
             self.table = read_json(path)
             if self.table is not None and not all(isinstance(d, dict) for d in self.table.values()):
@@ -37,6 +37,7 @@ class Devices:
             self._save()
 
     def _save(self):
+        self.stamp += 1
         write_json(self.path, self.table)
 
     def _add(self, record):

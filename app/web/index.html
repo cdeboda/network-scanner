@@ -16,6 +16,7 @@
     <button role="tab" data-tab="scan"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>Scan</button>
     <button role="tab" data-tab="devices"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg>Devices</button>
     <button role="tab" data-tab="compare"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>Compare with list</button>
+    <button role="tab" data-tab="free"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>Free IPs</button>
     <button role="tab" data-tab="history"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>History</button>
   </nav>
   <div class="right">
@@ -94,6 +95,27 @@
   <section id="tab-compare" role="tabpanel" hidden>
     <div class="card" id="book"></div>
     <div id="compare-body"></div>
+  </section>
+
+  <section id="tab-free" role="tabpanel" hidden>
+    <h2 id="free-title">Free IPs</h2>
+    <dl id="free-facts" class="facts"></dl>
+    <div class="toolbar">
+      <label>Location <select id="free-place"></select></label>
+      <details id="free-export" class="menu"><summary>Export</summary><div>
+        <a data-export="free.xlsx"><svg class="excel" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h10A1.5 1.5 0 0 1 21 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 8 19.5V18M17 8h4M17 12h4M17 16h4"/><rect x="2" y="6" width="12" height="12" rx="1.5" fill="currentColor"/><path stroke="#fff" d="m5.5 9 5 6M10.5 9l-5 6"/></svg>Excel file</a><a data-export="free.csv"><span class="excel"></span>CSV file</a></div></details>
+    </div>
+    <div id="free-notes"></div>
+    <div id="free-main">
+      <div id="free-chips" class="chips"></div>
+      <p id="free-help" class="muted"></p>
+      <form id="free-check" class="card">
+        <div class="ask-row"><label class="field">Check addresses <input id="free-text" type="text" spellcheck="false" autocomplete="off"></label>
+          <button class="primary">Check now</button><span id="free-hint" class="muted" role="status"></span></div>
+        <div id="free-found" class="found-list"></div>
+      </form>
+      <div id="free-body"></div>
+    </div>
   </section>
 
   <section id="tab-history" role="tabpanel" hidden>

@@ -410,6 +410,18 @@ class Store:
             except (StoreError, KeyError, TypeError):
                 continue
 
+    def scans_stamp(self):
+        """Changes whenever a scan is saved, changed or deleted."""
+        found = []
+        with self.lock:
+            for _, path in self._scan_files():
+                try:
+                    info = os.stat(path)
+                    found.append((path, info.st_mtime_ns, info.st_size))
+                except OSError:
+                    continue
+        return tuple(found)
+
     def delete_scan(self, scan_id):
         with self.lock:
             while path := self._scan_path(scan_id):  # a copy may be in another folder too

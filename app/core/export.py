@@ -106,6 +106,37 @@ def devices_xlsx(devices, profile, left_out):
     return _save(book)
 
 
+FREE_COLUMNS = (("ip", "IP"), ("status", "Status"), ("scans", "Scans Covering It"), ("checked", "Last Checked"), ("answered", "Last Answered"),
+                ("device", "Device"), ("mac", "MAC Address"), ("type", "Device Type"), ("where", "In Your List"), ("room", "Room"), ("note", "Your Note"))
+
+
+def _free_rows(items):
+    from .free import GROUPS, STATUS
+    rows = []
+    for item in sorted((i for i in items if i["status"] in GROUPS), key=lambda i: GROUPS.index(i["status"])):
+        host, row = item["host"] or {}, item["row"] or {}
+        listed = row.get("hostname") or " ".join(filter(None, (row.get("maker"), row.get("model"))))
+        rows.append({"ip": item["ip"], "status": STATUS[item["status"]], "scans": item["scans"], "checked": item["checked"].replace("T", " "),
+                     "answered": item["answered"].replace("T", " "), "mac": host.get("mac") or row.get("mac"), "type": host.get("type") or row.get("type"),
+                     "device": host.get("myName") or host.get("announced") or host.get("hostname") or listed or host.get("model") or host.get("vendor"),
+                     "where": "%s, row %d" % (row["sheet"], row["row"]) if row else "", "room": row.get("room"), "note": row.get("note")})
+    return rows
+
+
+def free_csv(items):
+    return _csv(FREE_COLUMNS, _free_rows(items))
+
+
+def free_xlsx(items, about):
+    from openpyxl import Workbook
+    book, rows = Workbook(), _free_rows(items)
+    for title, first in (("Likely free", True), ("Other addresses", False)):
+        _sheet(book, title, [label for _, label in FREE_COLUMNS],
+               [[r.get(k) for k, _ in FREE_COLUMNS] for r in rows if (r["status"] == "Likely free") == first], first)
+    _sheet(book, "About this list", ["Item", "Value"], about, False)
+    return _save(book)
+
+
 def new_row(item, values):
     """One undocumented device, in the master list's column order."""
     room = item["row"]["room"] if item["row"] else ""

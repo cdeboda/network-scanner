@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import openpyxl
 
-from . import compare, export, osnet, workbook
+from . import compare, export, free, osnet, workbook
 from .backups import Backups
 from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, location_here, merge, parse_ranges, rest_of_block, subtract
 from .devices import Devices
@@ -24,6 +24,8 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
 
+CHECK_LIMIT = 256  # addresses that Check now contacts at a time
+
 
 class App:
     def __init__(self, app_dir, data_dir, version):
@@ -31,7 +33,7 @@ class App:
         self.backups = Backups(os.path.join(os.path.dirname(data_dir), "backups"), data_dir)
         self.closed = ""  # why the app can't be used right now
         self.refreshing = False
-        self.lock = threading.Lock()
+        self.lock, self.free_lock = threading.Lock(), threading.Lock()
         self.quit = threading.Event()
         self.open_data()
 
@@ -45,6 +47,7 @@ class App:
         self.live = None
         self.book, self.book_stamp, self.book_error = None, None, ""
         self.vendor_status = ""
+        self.past, self.probed = (None, None), {}  # for Free IPs: what the scans say, and what Check now found since the start
 
     # --- backups --------------------------------------------------------------
     def restore(self, name):
@@ -260,6 +263,71 @@ class App:
         identify = self.identifier(profile_key)
         return [identify(d) for d in self.devices.known(profile_key)]
 
+    # --- free addresses -----------------------------------------------------------------
+    def history(self, profile_key):
+        """What the saved scans say about each address, read again only when something was saved."""
+        stamp = (profile_key, self.store.scans_stamp(), self.devices.stamp)
+        with self.free_lock:
+            if self.past[0] != stamp:
+                records = (r for r in self.store.all_scans() if (r.get("profileKey") or "") == profile_key)
+                self.past = (stamp, free.History(records, self.devices.known(profile_key)))
+            return self.past[1]
+
+    def assess(self, text, dhcp, profile_key):
+        ranges = parse_ranges(text)
+        if not ranges:
+            raise RangeError("Enter an address or a range.")
+        past = self.history(profile_key)
+        items = free.assess(ranges, past, self.probed.get(profile_key, {}), free.list_rows(self.current_book()),
+                            parse_ranges(self.skip_list(profile_key)), parse_ranges(dhcp))
+        identify = self.identifier(profile_key)
+        for item in items:
+            if item["host"]:
+                item["host"] = identify(dict(item["host"]))
+        return ranges, past, items
+
+    def free_addresses(self, text, dhcp, profile_key):
+        ranges, past, items = self.assess(text, dhcp, profile_key)
+        book = self.current_book()
+        return dict(free.summary(items, past, ranges), list=book["name"] if book else "", listError=self.book_error)
+
+    def look_up(self, text, dhcp, profile_key):
+        """How each typed address stands. Contacts nothing."""
+        total = count(merge(parse_ranges(text)))
+        if total > CHECK_LIMIT:
+            return {"total": total, "limit": CHECK_LIMIT, "items": [], "labels": free.STATUS}
+        return {"total": total, "limit": CHECK_LIMIT, "items": self.assess(text, dhcp, profile_key)[2], "labels": free.STATUS}
+
+    def check_now(self, body):
+        """Contact the typed addresses and remember who answered. Saved scans are not changed."""
+        text, key = str(body.get("range") or ""), str(body.get("profileKey") or "")
+        dhcp, static = str(body.get("dhcp") or ""), str(body.get("static") or "")
+        with self.lock:
+            if self.busy():
+                raise StoreError("Wait for the current scan to finish first.")
+            skip = self.skip_list(key)
+            info = self.check(text, skip)
+            asked = info["total"] + info["skipped"]  # counted as typed, like the page does
+            if asked > CHECK_LIMIT:
+                raise StoreError("That is %s addresses. Check no more than %d at a time, or run a scan." % (format(asked, ","), CHECK_LIMIT))
+            if not info["private"]:
+                raise StoreError("Some of these are public internet addresses. Only addresses on a private network can be checked here.")
+            self.refreshing = True
+        try:
+            scan = Scan({"range": text, "skip": skip, "static": static, "dhcp": dhcp}, self.store.scan_settings(), self.identifier(key))
+            scan.thread.start()
+            scan.thread.join()
+            if scan.state != "done":
+                raise StoreError(scan.error or "The check did not finish.")
+            record = dict(scan.record(), profileKey=key)
+            if record["hosts"]:
+                self.devices.add(record)
+            asked, hosts = [int_ip(v) for a, b in scan.ranges for v in range(a, b + 1)], {h["ip"]: h for h in record["hosts"]}
+            self.probed.setdefault(key, {}).update((ip, (record["started"], hosts.get(ip))) for ip in asked)
+        finally:
+            self.refreshing = False
+        return dict(self.look_up(text, dhcp, key), checked=asked, when=record["started"])
+
     def preview_vendors(self):
         def progress(text):
             self.vendor_status = text
@@ -384,6 +452,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/vendors/changes.csv":
             return self._send(app.vendors.changes_csv(query.get("token")), "text/csv; charset=utf-8",
                               name="Vendor_list_changes.csv")
+        if path in ("/api/free", "/api/free/look"):
+            work = app.free_addresses if path == "/api/free" else app.look_up
+            return self._send(work(query.get("range"), query.get("dhcp"), query.get("profile", "")))
+        if path in ("/api/export/free.xlsx", "/api/export/free.csv"):
+            return self._export_free(query, path.endswith(".csv"))
         if path == "/api/check":
             return self._send(app.check(query.get("range"), app.skip_list(query.get("profile", ""))))
         if path == "/api/vendor-status":
@@ -424,6 +497,18 @@ class Handler(BaseHTTPRequestHandler):
         if as_csv:
             return self._send(export.devices_csv(shown), "text/csv; charset=utf-8", name=stem + ".csv")
         self._send(export.devices_xlsx(shown, name, len(every) - len(shown)), XLSX, name=stem + ".xlsx")
+
+    def _export_free(self, query, as_csv):
+        ranges, past, items = self.app.assess(query.get("range"), query.get("dhcp"), query.get("profile", ""))
+        facts, book = free.summary(items, past, ranges), self.app.current_book()
+        place = re.sub(r"[^\w\- ]+", "", query.get("place", "")).strip().replace(" ", "_")
+        stem = "%sFree_IPs_%s" % (place + "_" if place else "", datetime.now().strftime("%Y-%m-%d"))
+        if as_csv:
+            return self._send(export.free_csv(items), "text/csv; charset=utf-8", name=stem + ".csv")
+        about = [("Location", query.get("place", "")), ("Addresses", query.get("range")), ("Exported", datetime.now().strftime("%Y-%m-%d %H:%M")),
+                 ("Finished scans used", facts["scans"]), ("Last scan", facts["last"].replace("T", " ")), ("Your list", book["name"] if book else "Not used"),
+                 ("Likely free", "Nothing has answered there, and your list has no device there. A device that is turned off looks the same, so check before you assign one.")]
+        self._send(export.free_xlsx(items, about), XLSX, name=stem + ".xlsx")
 
     def _export(self, scan_id, what):
         record = self.app.record(scan_id)
@@ -477,6 +562,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/scan/delete":
             app.store.delete_scan(body.get("id"))
             return self._send({"scans": app.store.scans()})
+        if path == "/api/free/check":
+            return self._send(app.check_now(body))
         if path == "/api/scan/remark":
             app.set_remark(body.get("id"), body.get("text"))
             return self._send({"scans": app.store.scans()})

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.0 - 2026-12-25
+- New Free IPs tab: shows which addresses in a location's static range look free, were used before, are in use but not in your list, are listed but never seen, or are reserved.
+- Check addresses on Free IPs tests any address or range before you assign it. Click one in the list to fill it in.
+- Free IPs can be exported to Excel or CSV.
+
 ## 1.17.0 - 2026-12-25
 - Settings has a Profile rules section, above Global rules. A profile's own device rules moved there from Profiles, with their own Save button. Your existing rules are unchanged.
 - Devices has a Columns list, like the one on Scan, to choose which columns to show.

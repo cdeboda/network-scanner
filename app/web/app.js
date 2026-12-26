@@ -133,6 +133,7 @@ function openTab(name) {
   if (name === "scan") drawSetup();
   if (name === "devices") tryDo(showDevices)();
   if (name === "compare") tryDo(showCompare)();
+  if (name === "free") tryDo(showFree)();
   if (name === "history") tryDo(showHistory)();
 }
 $$("nav button").forEach(b => b.onclick = () => openTab(b.dataset.tab));
@@ -261,6 +262,7 @@ async function useProfile(key) {
   switched = null;
   fillProfile();
   if (!$("#tab-devices").hidden) await showDevices();
+  if (!$("#tab-free").hidden) await showFree();
 }
 $("#profile").onchange = tryDo(e => useProfile(e.target.value));
 
@@ -330,6 +332,7 @@ async function follow(id) {
       await openScan(id, true);
       S.scans = (await api("/api/state")).scans;
       drawSetup();
+      if (!$("#tab-free").hidden) await showFree().catch(() => {});
       break;
     }
     await new Promise(d => setTimeout(d, 600));
@@ -734,6 +737,7 @@ function showDevice(h, naming = false) {
   const reload = async () => {
     if (scan && scan.state !== "running") await openScan(scan.id, true);
     if (!$("#tab-devices").hidden) await showDevices();
+    if (!$("#tab-free").hidden) await showFree();
   };
   fill(box, el("h2", {}, h.myName ? `${h.myName} (${h.ip})` : h.ip),
     h.id && el("div", { class: "naming" }, el("label", { class: "field" }, "Custom name", name), use),
@@ -981,6 +985,141 @@ async function showCompare() {
         el("td", {}, i.detail ? el("div", {}, i.detail) : null, i.lastSeen ? el("div", { title: when(i.lastSeen) }, `${i.row.mac ? "This device" : "Something at this address"} last answered: ${ago(i.lastSeen)}.`) : null, i.fills.map(f => el("div", {}, `${f.field}: `, el("strong", {}, f.found), " ", el("button", { class: "plain", style: "padding:0 4px", "aria-label": `Copy ${f.found}`, onclick: () => copy(f.found, f.found) }, "Copy"))))))))));
 }
 const lines = (...parts) => parts.filter(Boolean).map((p, i) => el("div", { class: i ? "muted" : "" }, p));
+
+/* ---------- free addresses ---------- */
+const FREE_HELP = {
+  free: "A device that is turned off looks the same as an empty address, so check one before you assign it.",
+  before: "Quiet now, but something answered here earlier. It may only be turned off, so find out before you reuse one.",
+  unlisted: ["Something answered at these addresses and they are not in your list, so don\u2019t assign them.", "Something answered at these addresses, so don\u2019t assign them."],
+  listed: "Your list has a device here that no scan has seen. It may be turned off or not installed yet.",
+  reserved: "Your list marks these as reserved.",
+  unscanned: "No finished scan has covered these, so the app can\u2019t tell if they are free. Scan them, or use Check now."
+};
+const FREE_TONE = { free: "good", before: "warn-tag", unlisted: "warn-tag", taken: "warn-tag", unscanned: "info" };
+let freeIps = null, freePlace = "", freeGroup = "", freeOpen = new Set(), freeLook = 0, freeTimer, freeChecking = false;
+// The locations of the profile, then the networks this computer is on.
+const freePlaces = () => [...profile().buildings.map(b => ({ value: "b:" + b.name, name: b.name, range: b.static, dhcp: b.dhcp })),
+  ...S.adapters.map(a => ({ value: "n:" + a.network, name: `This computer's network (${a.network})`, range: a.network, dhcp: "", net: true }))];
+const freeAt = () => freePlaces().find(p => p.value === freePlace);
+const freeQuery = (range, place = freeAt()) => "?" + new URLSearchParams({ range, dhcp: place.dhcp || "", profile: S.settings.activeProfile });
+async function showFree() {
+  const places = freePlaces(), key = S.settings.activeProfile, last = showFree.profile;
+  if (last !== key || !places.some(p => p.value === freePlace)) {
+    const same = places.find(p => p.value === $("#building").value && p.range);
+    freePlace = (same || places.find(p => p.range) || places[0])?.value || "";
+    freeOpen.clear(); freeGroup = ""; $("#free-text").value = "";
+  }
+  showFree.profile = key;
+  $("#free-place").replaceChildren(...places.map(p => el("option", { value: p.value }, p.name)));
+  $("#free-place").value = freePlace;
+  const place = freeAt(), ready = !!place?.range;
+  $("#free-export").inert = !ready; $("#free-main").hidden = !ready;
+  if (!ready) {
+    $("#free-title").textContent = "Free IPs"; $("#free-facts").replaceChildren();
+    return $("#free-notes").replaceChildren(el("div", { class: "note" }, linked(place ? `${place.name} has no static range. Add it under Settings, Profiles to see its free addresses.`
+      : "This computer has no active network connection, and this profile has no locations. Add one under Settings, Profiles.")));
+  }
+  const reply = await api("/api/free" + freeQuery(place.range));
+  if (place.value !== freePlace || key !== S.settings.activeProfile) return;  // another was picked meanwhile
+  freeIps = reply;
+  if (!$("#free-text").value.trim()) $("#free-text").value = freeIps.groups.free[0]?.first || "";
+  drawFree();
+  if (!freeChecking) await lookFree();
+}
+function drawFree() {
+  const place = freeAt(), { counts, groups } = freeIps, days = freeIps.last && Math.floor((Date.now() - new Date(freeIps.last)) / 864e5);
+  $("#free-title").textContent = `${place.name}: ${plural(counts.free, "likely free address", "likely free addresses")}`;
+  const left = [[counts.taken, "in your list that have answered"], [counts.skip, "on your skip list"], [counts.dhcp, "in the DHCP range"], [counts.edge, "ending in .0 or .255"]]
+    .filter(([n]) => n).map(([n, text]) => `${n.toLocaleString()} ${text}`);
+  $("#free-facts").replaceChildren(...[[place.net ? "Network" : "Static range", place.range],
+    ["Based on", (freeIps.scans ? `${plural(freeIps.scans, "finished scan")}, the last one ${whenShort(freeIps.last)}` : "No finished scans yet") + (freeIps.list ? `, and your list (${freeIps.list})` : ". No Excel list is chosen")],
+    ["Left out", left.join(", ")]].filter(f => f[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+  fill($("#free-notes"), [
+    freeIps.listError && `Your list could not be read, so only the scans are used. ${freeIps.listError}`,
+    !freeIps.scans ? "No finished scan covers these addresses yet. Scan this location first." : days >= 30 ? `The last scan here was ${days} days ago. Scan again for an up-to-date answer.` : "",
+    !place.dhcp && (place.net ? "Your router may hand out some of these addresses itself (DHCP), so check its settings before you assign one." : "This location has no DHCP range entered. If part of its static range is handed out automatically, those addresses are not free.")
+  ].filter(Boolean).map(t => el("div", { class: "note" }, t)));
+  if (!counts[freeGroup] && freeGroup !== "free") freeGroup = !counts.free && counts.unscanned ? "unscanned" : "free";
+  const names = { ...freeIps.labels, reserved: "Reserved", unlisted: freeIps.list ? freeIps.labels.unlisted : "In use" };
+  $("#free-chips").replaceChildren(...Object.keys(groups).filter(k => k === "free" || counts[k]).map(k =>
+    el("button", { "aria-pressed": String(freeGroup === k), onclick: () => { freeGroup = k; freeOpen.clear(); drawFree(); } }, names[k], el("b", {}, counts[k].toLocaleString()))));
+  const help = FREE_HELP[freeGroup]; $("#free-help").textContent = Array.isArray(help) ? help[freeIps.list ? 0 : 1] : help;
+  $$("#free-export a").forEach(a => a.href = `/api/export/${a.dataset.export}${freeQuery(place.range)}&place=${encodeURIComponent(place.name)}`);
+  const rows = groups[freeGroup], table = (heads, body) => el("div", { class: "table-wrap" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map(h => el("th", {}, h)))), el("tbody", {}, body)));
+  $("#free-body").replaceChildren(!rows.length ? el("p", { class: "empty" }, freeIps.scans ? "No address here looks free." : "Nothing to show until this location is scanned.")
+    : ["free", "unscanned"].includes(freeGroup) ? table(["Addresses", freeGroup === "free" ? "Free" : "Count", "Why", ""], rows.map(freeRow)) : freeTable(table, rows));
+}
+// Puts an address or a range in the box. Ctrl adds it to what is there.
+const pickFree = (text, label = text) => el("button", { type: "button", class: "plain put", title: "Put in Check addresses. Hold Ctrl to add it.", onclick: e => {
+  const box = $("#free-text"), had = box.value.trim();
+  box.value = (e.ctrlKey || e.metaKey) && had ? `${had}, ${text}` : text;
+  lookFree().catch(x => say(x.message, "error"));
+} }, label);
+const freeIp = (ip, pick = true) => copyable(ip, pick ? pickFree(ip) : ip);
+const SHOWN_IPS = 256;
+function freeRow(r) {
+  const one = r.count === 1, open = freeOpen.has(r.first), start = ipNumber(r.first), ip = n => [n >>> 24, n >>> 16 & 255, n >>> 8 & 255, n & 255].join(".");
+  const scans = r.most ? `No answer in ${r.least === r.most ? "" : r.least + " to "}${plural(r.most, "scan")}` : "No answer to Check now";
+  return el("tr", {}, el("td", { class: "num" }, one ? copyable(r.first, pickFree(r.first)) : pickFree(`${r.first}-${r.last}`, `${r.first} to ${r.last}`),
+      open ? el("div", { class: "ips" }, Array.from({ length: Math.min(r.count, SHOWN_IPS) }, (_, i) => freeIp(ip(start + i))), r.count > SHOWN_IPS ? el("span", { class: "muted" }, `and ${(r.count - SHOWN_IPS).toLocaleString()} more`) : null) : null),
+    el("td", { class: "num" }, r.count.toLocaleString()), el("td", { class: "long" }, freeGroup === "free" ? scans : "Not covered by a finished scan", r.hint ? el("div", { class: "muted" }, `Your list: ${r.hint}`) : null),
+    el("td", { class: "num" }, one ? null : el("button", { type: "button", class: "plain", style: "padding:0", "aria-expanded": String(open), onclick: () => { open ? freeOpen.delete(r.first) : freeOpen.add(r.first); drawFree(); } }, open ? "Hide addresses" : "Show addresses")));
+}
+const deviceName = h => h.myName || h.announced || h.hostname || h.model || h.vendor || "Unknown device";
+const listedAs = r => [r.hostname || [r.maker, r.model].filter(Boolean).join(" ") || r.type || "Listed device", `${r.sheet}, row ${r.row}${r.room ? `, Room ${r.room}` : ""}`];
+function freeTable(table, rows) {
+  if (freeGroup === "listed") return table(["IP address", "In your list", "MAC in your list", "Last checked"], rows.map(i => el("tr", {}, el("td", { class: "num" }, freeIp(i.ip)),
+    el("td", { class: "long" }, lines(...listedAs(i.row))), el("td", { class: "num" }, copyable(i.row.macListed) || "None"), el("td", { class: "num" }, i.checked ? whenShort(i.checked) : "Not scanned"))));
+  if (freeGroup === "reserved") return table(["IP address", "Your note", "Where", "Last answered"], rows.map(i => el("tr", {}, el("td", { class: "num" }, freeIp(i.ip)),
+    el("td", { class: "long" }, i.row.note), el("td", { class: "long" }, listedAs(i.row)[1]), el("td", { class: "num" }, i.answered ? whenShort(i.answered) : "Never"))));
+  return table(["IP address", "Device", "MAC address", "Last answered"], rows.map(i => el("tr", {}, el("td", { class: "num" }, freeIp(i.ip)),
+    el("td", { class: "long" }, el("button", { type: "button", class: "plain named put", onclick: () => showDevice(i.host) }, deviceName(i.host)), el("div", { class: "muted" }, i.now ? `Now at ${i.now}` : i.host.type)),
+    el("td", { class: "num" }, copyable(i.host.mac) || "Not available"), el("td", { class: "num" }, whenShort(i.answered)))));
+}
+// Shows how the addresses in the box stand, from what is already known. Only Check now contacts them.
+async function lookFree() {
+  const text = $("#free-text").value.trim(), turn = ++freeLook, show = (r, hint) => { if (turn === freeLook) { fill($("#free-found"), r ? foundFree(r) : []); $("#free-hint").textContent = hint; } };
+  if (!text) return show(null, "Type an address or range, or click one in the list below.");
+  try {
+    const r = await api("/api/free/look" + freeQuery(text));
+    show(r.items.length ? r : null, r.total > r.limit ? `${r.total.toLocaleString()} addresses. Check up to ${r.limit} at a time.` : "From your saved scans and list. Nothing is contacted until you choose Check now.");
+  } catch (e) { show(null, e.message); }
+}
+function foundFree(r) {
+  const now = new Set(r.checked || []), out = [];
+  for (const [status, label] of Object.entries(r.labels)) {
+    const items = r.items.filter(i => i.status === status); if (!items.length) continue;
+    const words = status === "unlisted" ? freeIps.list ? "in use, not in your list" : "in use" : label[0].toLowerCase() + label.slice(1), plain = ["free", "unscanned", "skip", "dhcp", "edge"].includes(status);
+    out.push(el("span", { class: "tag " + (FREE_TONE[status] || "") }, r.items.length === 1 ? words[0].toUpperCase() + words.slice(1) : `${items.length} ${words}`));
+    const story = i => [i.live && now.has(i.ip) ? `Answered just now: ${deviceName(i.host)}` : i.answered ? `${deviceName(i.host)}, last answered ${whenShort(i.answered)}${now.has(i.ip) ? ", but not just now" : ""}` : now.has(i.ip) ? "No answer just now" : i.checked ? "Has not answered" : "Not scanned",
+      i.now && `now at ${i.now}`, i.row && i.row.state !== "open" && `your list: ${status === "reserved" ? i.row.note : listedAs(i.row).join(", ")}`].filter(Boolean).join("; ");
+    out.push(el("div", {}, plain && items.length > 1 ? el("div", { class: "ips" }, items.map(i => freeIp(i.ip, false)))
+      : items.map(i => el("div", {}, freeIp(i.ip, false), el("span", { class: "muted" }, status === "free" ? now.has(i.ip) ? "No answer just now" : i.scans ? `No answer in ${plural(i.scans, "scan")}, last checked ${whenShort(i.checked)}` : `No answer, ${whenShort(i.checked)}`
+        : status === "skip" ? "Never contacted" : status === "dhcp" ? "May be given to another device automatically" : status === "edge" ? "Often can\u2019t be used by a device" : story(i))))));
+  }
+  return out;
+}
+$("#free-text").oninput = () => { clearTimeout(freeTimer); freeLook++; freeTimer = setTimeout(lookFree, 300); };
+$("#free-place").onchange = tryDo(async e => { freePlace = e.target.value; freeOpen.clear(); freeGroup = ""; $("#free-text").value = ""; await showFree(); });
+$("#free-check").onsubmit = tryDo(async e => {
+  e.preventDefault();
+  const text = $("#free-text").value.trim(), place = freeAt(), button = $("#free-check .primary");
+  if (freeChecking || !text) return;
+  if (scan?.state === "running") return say("Wait for the current scan to finish first.", "error");
+  clearTimeout(freeTimer); freeChecking = true; button.disabled = true; button.textContent = "Checking\u2026";
+  const turn = ++freeLook;
+  $("#free-found").replaceChildren(); $("#free-hint").textContent = "Contacting these addresses\u2026";
+  try {
+    const r = await api("/api/free/check", { range: text, dhcp: place.dhcp || "", static: place.net ? "" : place.range, profileKey: S.settings.activeProfile });
+    if (turn === freeLook) {  // nothing else was typed or picked meanwhile
+      fill($("#free-found"), foundFree(r)); $("#free-hint").textContent = `Checked just now, ${new Date(r.when).toLocaleTimeString([], { timeStyle: "short" })}`;
+    }
+    if (!$("#tab-free").hidden) await showFree();
+  } catch (e) {
+    if (turn === freeLook) await lookFree();
+    throw e;
+  } finally { freeChecking = false; button.disabled = false; button.textContent = "Check now"; }
+});
 
 /* ---------- history ---------- */
 const profileOf = s => S.profiles[s.profileKey]?.name || (s.profile ? `${s.profile} (deleted)` : "\u2014");
