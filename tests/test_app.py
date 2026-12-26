@@ -411,6 +411,11 @@ class Web(unittest.TestCase):
         known = json.loads(self.call("/api/devices?profile=example-campus")[1]); self.assertEqual([(k["myName"], k["ips"]) for k in known], [("=Loop", ["127.0.0.1"])])
         with mock.patch.object(scanner.Scan, "_discover", lambda *a: None): self.assertEqual(json.loads(self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.1"})[1]), {"answered": False})
         r = json.loads(self.call("/api/scan/" + sid)[1])["hosts"]; self.assertEqual((len(r), bool(r[0]["silent"])), (1, True)); self.assertEqual(self.call("/api/scan/refresh", {"id": sid, "ip": "1.2.3.4"})[0], 400)
+        note = lambda t, i=sid: self.call("/api/scan/remark", {"id": i, "text": t}); mine = lambda: json.loads(self.call("/api/scan/" + sid)[1]).get("remark")
+        self.assertEqual(json.loads(note("  after\nswitch ")[1])["scans"][0]["remark"], "after switch"); self.assertEqual(mine(), "after switch")
+        self.call("/api/scan/refresh", {"id": sid, "ip": "127.0.0.1"}); self.assertEqual(mine(), "after switch")  # checking a device again keeps it
+        self.assertEqual((note("x" * 201)[0], note("x", "nope")[0], mine()), (400, 400, "after switch")); self.assertEqual((note("")[0], mine()), (200, None))
+        self.app.refreshing = True; self.assertEqual(note("x")[0], 400); self.app.refreshing = False
         self.app.devices.add(rec([host("127.0.0.2", "00-05-A6-01-02-03")], started="2026-12-01T10:00:00", profileKey="example-campus"))
         old, self.app.current_book = self.app.current_book, lambda: book([["127.0.0.2", "00-05-A6-01-02-03", "amp", "", "", "", "", "", ""]])
         r = json.loads(self.call("/api/scan/" + sid)[1]); r["ranges"] = n.parse_ranges("127.0.0.1-3"); r["range"] = "127.0.0.1-127.0.0.3"; self.app.store.save_scan(r)
@@ -504,6 +509,9 @@ class Web(unittest.TestCase):
         self.assertTrue(all(c.data_type != "f" for line in book["Devices"].iter_rows() for c in line))
         self.call("/api/settings", {"hideRandom": True}); book = get(); self.call("/api/settings", {"hideRandom": False}); self.assertEqual([x[0] for x in book["Devices"].iter_rows(values_only=True) if x[0].startswith("10.66.")], ["10.66.0.7", "10.66.0.9"])
         self.assertIn("Left out", [x[0] for x in book["About this list"].iter_rows(values_only=True)]); self.assertEqual(self.call("/api/export/devices.xlsx?profile=nope")[0], 200)
+        for hide in (True, False):  # the CSV has the same devices and columns, with a quote before anything that looks like a formula
+            self.call("/api/settings", {"hideRandom": hide}); rows = [["" if c is None else str(c) for c in r] for r in get()["Devices"].iter_rows(values_only=True)]
+            self.assertEqual(list(csv.reader(io.StringIO(self.call("/api/export/devices.csv?profile=general")[1].decode("utf-8-sig")))), [["'" + c if c[:1] == "=" else c for c in r] for r in rows])
     def test_rest_of_block(self):
         rest = lambda static, block: json.loads(self.call("/api/profile/rest", {"rows": [{"static": static, "block": block}]})[1])[0]
         self.assertEqual(rest("10.40.8.0/24", "10.40.8.1-10.40.15.254"), "10.40.9.0-10.40.15.254"); self.assertEqual(rest("10.50.32.0/24", "10.50.32.0/21"), "10.50.33.0-10.50.39.254")
@@ -548,7 +556,7 @@ class Web(unittest.TestCase):
         self.assertEqual(json.loads(self.call("/api/settings", {"typeNames": {"printer": "  My  printer ", "x": " "}})[1])["typeNames"], {"printer": "My printer"}); self.call("/api/settings", {"typeNames": {}})
         got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
         self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})
-        for sent, kept in ((700.6, 700), (5, 440), (99999, 4000), (0, 0), ("tall", 0), (None, 0)):
+        for sent, kept in ((700.6, 700), (5, 480), (99999, 4000), (0, 0), ("tall", 0), (None, 0)):
             self.assertEqual(json.loads(self.call("/api/settings", {"settingsHeight": sent})[1])["settingsHeight"], kept)
         got = json.loads(self.call("/api/settings", {"columnOrder": {"hosts": ["mac", "ip", "mac", 5], "y": 3}})[1]); self.assertEqual(got["columnOrder"], {"hosts": ["mac", "ip", "5"]})
         self.assertIs(json.loads(self.call("/api/settings", {"hideRandom": 1})[1])["hideRandom"], True); self.call("/api/settings", {"hideRandom": False})

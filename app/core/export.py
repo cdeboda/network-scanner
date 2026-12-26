@@ -18,15 +18,19 @@ def _cell_text(value):
     return "".join(c for c in text if c >= " " or c == "\t")
 
 
-def scan_csv(record):
+def _csv(columns, rows):
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow([label for _, label in COLUMNS])
-    for host in record["hosts"]:
-        row = [_cell_text(host.get(key)) for key, _ in COLUMNS]
+    writer.writerow([label for _, label in columns])
+    for values in rows:
+        row = [_cell_text(values.get(key)) for key, _ in columns]
         # Keep a spreadsheet from running device-supplied text as a formula.
         writer.writerow(["'" + c if c[:1] in "=+-@\t" and c else c for c in row])
     return ("\ufeff" + out.getvalue()).encode("utf-8")
+
+
+def scan_csv(record):
+    return _csv(COLUMNS, record["hosts"])
 
 
 def _sheet(book, title, headers, rows, first):
@@ -68,6 +72,8 @@ def scan_xlsx(record):
              ("Addresses scanned", record["range"]), ("Started", record["started"].replace("T", " ")),
              ("Finished", record["finished"].replace("T", " ")), ("Devices found", len(record["hosts"])),
              ("Result", {"done": "Complete", "cancelled": "Stopped early"}.get(record["state"], "Ended with an error"))]
+    if record.get("remark"):
+        about.append(("Your note", record["remark"]))
     _sheet(book, "About this scan", ["Item", "Value"], about + [("Note", n) for n in record["notes"]], False)
     return _save(book)
 
@@ -77,12 +83,21 @@ KNOWN_COLUMNS = (("ip", "IP"), ("myName", "Custom Name"), ("mac", "MAC Address")
                  ("web", "Web Page"), ("note", "My Notes"), ("firstSeen", "First Seen"), ("lastSeen", "Last Seen"))
 
 
+def _known_rows(devices):
+    return [dict(d, ip=", ".join(d["ips"]), firstSeen=d["firstSeen"].replace("T", " "), lastSeen=d["lastSeen"].replace("T", " "))
+            for d in sorted(devices, key=lambda d: ip_int(d["ip"]))]
+
+
+def devices_csv(devices):
+    """The same devices and columns as the Excel file."""
+    return _csv(KNOWN_COLUMNS, _known_rows(devices))
+
+
 def devices_xlsx(devices, profile, left_out):
     """Every known device of a profile, by address. left_out is how many hidden ones are missing."""
     from openpyxl import Workbook
     book = Workbook()
-    rows = [dict(d, ip=", ".join(d["ips"]), firstSeen=d["firstSeen"].replace("T", " "), lastSeen=d["lastSeen"].replace("T", " "))
-            for d in sorted(devices, key=lambda d: ip_int(d["ip"]))]
+    rows = _known_rows(devices)
     _sheet(book, "Devices", [label for _, label in KNOWN_COLUMNS], [[r.get(key) for key, _ in KNOWN_COLUMNS] for r in rows], True)
     about = [("Profile", profile), ("Exported", datetime.now().strftime("%Y-%m-%d %H:%M")), ("Devices", len(rows))]
     if left_out:

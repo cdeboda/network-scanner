@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.17.0 - 2026-12-25
+- Settings has a Profile rules section, above Global rules. A profile's own device rules moved there from Profiles, with their own Save button. Your existing rules are unchanged.
+- Devices has a Columns list, like the one on Scan, to choose which columns to show.
+- On Devices, the order list is labeled "Sort by" and is on its own row with Columns and Export, which is now at the right.
+- Export on Devices lets you choose an Excel or a CSV file, as on Scan.
+- Point at an IP or MAC address on Scan or Devices to get a copy icon.
+- You can add a short note to a saved scan in History. It also shows on the scan, in Compare's scan list and in the Excel file.
+- In the device window, "Save name and notes" is gray until you change the name or the notes, then gets a light fill.
+- "Use announced name" (or "Use hostname") is now to the right of the custom name box, and the device window is a little wider.
+- The description at the top of Devices fits on one line.
+
 ## 1.16.0 - 2026-12-25
 - Drag the bottom edge of the Settings window to change its height. The app remembers it, and a double-click brings back the normal height.
 - The normal height of the Settings window is back to what it was before 1.15.1.

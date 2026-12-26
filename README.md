@@ -36,7 +36,9 @@ On a network that no profile has, switch the profile at the top right to General
 
 On your own network, addresses that stay silent are checked again automatically. If devices are still missing, choose Thorough under Settings, Scan settings.
 
-Click a device for everything the scan learned about it. There you can give it a custom name and notes, or choose "Check again" to rescan only that device. If it does not answer, its earlier details are kept. Scans are saved automatically, and each one is compared with the last scan of the same range.
+Click a device for everything the scan learned about it. There you can give it a custom name and notes, or choose "Check again" to rescan only that device. If it does not answer, its earlier details are kept. Scans are saved automatically, and each one is compared with the last scan of the same range. In History you can add a short note to a saved scan, such as "after switch replacement", to tell it apart later.
+
+To copy an IP or MAC address from Scan or Devices, point at it and choose the copy icon.
 
 "Since last scan" says New, "Was at" an earlier address, Different device, or No change. "Same IP" means something answered at the same address, but a MAC address was missing, so the app can't tell if it is the same device.
 
@@ -48,11 +50,11 @@ To see only some devices, choose the filter icon in a column heading, such as Ma
 
 ## All your devices
 
-"Devices" lists every device seen with the current profile, when it was first and last seen, and your names and notes. Click a column heading to sort by it. Sort by "Last seen, oldest first" to find devices that have gone quiet. The filter icon in the Device heading picks by manufacturer, model or device type.
+"Devices" lists every device seen with the current profile, when it was first and last seen, and your names and notes. Click a column heading to sort by it, and choose which columns to show under Columns. Sort by "Last seen, oldest first" to find devices that have gone quiet. The filter icon in the Device heading picks by manufacturer, model or device type.
 
 Phones and tablets often use a made-up MAC address and change it, so one can be listed several times. "Hide randomized MACs" leaves them out, except any with a name or notes. They are still scanned and saved.
 
-"Export to Excel" saves every device in the profile, with your names, notes and dates. It leaves out randomized MACs only while they are hidden.
+"Export" saves every device in the profile, with your names, notes and dates, as an Excel or CSV file. It leaves out randomized MACs only while they are hidden.
 
 Names and notes follow a device by its MAC address, even when its IP changes. When the MAC cannot be read (another network), they stay with the IP address. Some phones and laptops change their MAC, and then appear as a new device.
 
@@ -79,10 +81,11 @@ A listed device that does not answer may just be switched off. A silent address 
 
 Open Settings with the cog at the top right. Each section has its own Save button, and the app asks before closing if something is not saved. A "!" beside a section means something there needs your attention.
 
-- **Profiles:** Locations, ranges and your own device rules, one profile for each site. The app comes with an empty one named General. The Profile list there picks which one you are changing, not which one you scan with. "Rename" beside it changes the name. "Fill in empty DHCP ranges" uses the rest of each whole block after the static range. Check the result before you save. "Addresses to skip" lists addresses a scan never contacts.
+- **Profiles:** Locations and their address ranges, one profile for each site. The app comes with an empty one named General. The Profile list there picks which one you are changing, not which one you scan with. "Rename" beside it changes the name. "Fill in empty DHCP ranges" uses the rest of each whole block after the static range. Check the result before you save. "Addresses to skip" lists addresses a scan never contacts.
 - **Scan settings:** Speed, waiting times and which ports to check. "Scan speed" fills in the numbers for you, and "Reset to defaults" brings back the original ones. Save to keep either. Point at the "?" beside a setting for what it does and a suggested value.
+- **Profile rules:** Your own device rules for one profile. The Profile list is the same one as in Profiles, so both always show the same profile. "Save as a new profile" and "Delete profile", under Profiles, include its rules.
 - **Global rules:** Your own device rules for every profile. A profile's own rules are checked first, then these, then the built-in ones.
-- **Built-in rules:** Every device type the app can name and what it looks for. You can change the name of a type. To look for different text, add your own rule under Profiles or Global rules.
+- **Built-in rules:** Every device type the app can name and what it looks for. You can change the name of a type. To look for different text, add your own rule under Profile rules or Global rules.
 - **Manufacturers:** "Check for updates" downloads the latest IEEE list and shows what would be added, renamed or removed, and which of your devices would change. Nothing changes until you choose Apply, and "Undo last update" goes back. This needs internet. Your MAC addresses are never sent anywhere. Your own corrections are kept separately and always win.
 - **Appearance:** Light, Dark or Use system setting, a theme color, and a text size for the whole app.
 - **Backup:** "Back up now" saves everything in the data folder as one zip file in the backups folder, and lists the backups you have. "Restore" goes back to one, after backing up your current data. "Restore from a file" is for a backup from somewhere else, such as another computer. Download important backups to another drive.

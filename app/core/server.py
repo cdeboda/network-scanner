@@ -186,6 +186,12 @@ class App:
         finally:
             self.refreshing = False
 
+    def set_remark(self, scan_id, text):
+        with self.lock:
+            if self.refreshing:  # it saves the whole scan when it ends, without this note
+                raise StoreError("Wait for the device check to finish first.")
+            self.store.set_remark(scan_id, text)
+
     def finish(self, scan):
         scan.thread.join()
         try:
@@ -373,8 +379,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(app.backups.read(query.get("name")), "application/zip", name=query["name"])
         if path == "/api/devices":
             return self._send(app.known_devices(query.get("profile", "")))
-        if path == "/api/export/devices.xlsx":
-            return self._export_devices(query.get("profile", ""))
+        if path in ("/api/export/devices.xlsx", "/api/export/devices.csv"):
+            return self._export_devices(query.get("profile", ""), path.endswith(".csv"))
         if path == "/api/vendors/changes.csv":
             return self._send(app.vendors.changes_csv(query.get("token")), "text/csv; charset=utf-8",
                               name="Vendor_list_changes.csv")
@@ -409,13 +415,15 @@ class Handler(BaseHTTPRequestHandler):
             body = body.replace(b'<html lang="en"', ('<html lang="en" data-choice="%s" data-color="%s" data-size="%s"' % look).encode(), 1)
         self._send(body, kind)
 
-    def _export_devices(self, profile_key):
+    def _export_devices(self, profile_key, as_csv):
         app, every = self.app, self.app.known_devices(profile_key)
         shown = [d for d in every if d["myName"] or d["note"] or d["vendor"] != RANDOM] if app.store.settings()["hideRandom"] else every
         name = app.store.profiles().get(profile_key, {}).get("name", "")
         place = re.sub(r"[^\w\- ]+", "", name).strip().replace(" ", "_")
-        self._send(export.devices_xlsx(shown, name, len(every) - len(shown)), XLSX,
-                   name="%sDevices_%s.xlsx" % (place + "_" if place else "", datetime.now().strftime("%Y-%m-%d")))
+        stem = "%sDevices_%s" % (place + "_" if place else "", datetime.now().strftime("%Y-%m-%d"))
+        if as_csv:
+            return self._send(export.devices_csv(shown), "text/csv; charset=utf-8", name=stem + ".csv")
+        self._send(export.devices_xlsx(shown, name, len(every) - len(shown)), XLSX, name=stem + ".xlsx")
 
     def _export(self, scan_id, what):
         record = self.app.record(scan_id)
@@ -468,6 +476,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": True})
         if path == "/api/scan/delete":
             app.store.delete_scan(body.get("id"))
+            return self._send({"scans": app.store.scans()})
+        if path == "/api/scan/remark":
+            app.set_remark(body.get("id"), body.get("text"))
             return self._send({"scans": app.store.scans()})
         if path == "/api/workbook/path":
             return self._send(app.set_book(path=str(body.get("path") or "")))

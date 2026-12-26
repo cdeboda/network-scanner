@@ -60,7 +60,7 @@
         <span class="spacer"></span>
         <button id="to-compare" type="button">Compare with list</button>
         <details class="menu" id="export"><summary>Export</summary><div>
-          <a data-export="scan.xlsx">Excel file</a><a data-export="scan.csv">CSV file</a></div></details>
+          <a data-export="scan.xlsx"><svg class="excel" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h10A1.5 1.5 0 0 1 21 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 8 19.5V18M17 8h4M17 12h4M17 16h4"/><rect x="2" y="6" width="12" height="12" rx="1.5" fill="currentColor"/><path stroke="#fff" d="m5.5 9 5 6M10.5 9l-5 6"/></svg>Excel file</a><a data-export="scan.csv"><span class="excel"></span>CSV file</a></div></details>
       </div>
       <div id="hosts-picks" class="picks" hidden></div>
       <div class="table-wrap pins"><table id="hosts"><thead></thead><tbody></tbody></table></div>
@@ -75,13 +75,17 @@
     <div class="toolbar">
       <input id="devices-search" type="search" placeholder="Search names, notes and details" aria-label="Search all devices">
       <label class="check" title="Phones and tablets often use a made-up MAC address and change it, so one can be listed several times. Devices with a name or notes stay visible."><input type="checkbox" id="devices-hide"> Hide randomized MACs</label>
-      <select id="devices-order" aria-label="Order">
+    </div>
+    <div class="toolbar">
+      <label>Sort by <select id="devices-order">
         <option value="lastSeen:-1">Last seen, newest first</option><option value="lastSeen:1">Last seen, oldest first</option>
         <option value="firstSeen:-1">First seen, newest first</option><option value="ip:1">IP address</option><option value="myName:1">Custom name</option>
-        <option value="" hidden>Sorted by column</option>
-      </select>
-      <button id="devices-export">Export to Excel</button>
+        <option value="" hidden>Column heading</option>
+      </select></label>
+      <details id="devices-columns" class="menu"><summary>Columns</summary><div></div></details>
       <button class="plain" data-reset="devices" hidden>Reset columns</button>
+      <details id="devices-export" class="menu"><summary>Export</summary><div>
+        <a data-export="devices.xlsx"><svg class="excel" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h10A1.5 1.5 0 0 1 21 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 8 19.5V18M17 8h4M17 12h4M17 16h4"/><rect x="2" y="6" width="12" height="12" rx="1.5" fill="currentColor"/><path stroke="#fff" d="m5.5 9 5 6M10.5 9l-5 6"/></svg>Excel file</a><a data-export="devices.csv"><span class="excel"></span>CSV file</a></div></details>
     </div>
     <div id="devices-picks" class="picks" hidden></div>
     <div id="devices-body"></div>
@@ -102,12 +106,12 @@
   <div class="settings-top"><h2 id="settings-title">Settings</h2><button id="close-settings" class="plain" aria-label="Close settings">✕</button></div>
   <div id="settings-nav">
     <button data-set="profile">Profiles</button><button data-set="scan">Scan settings</button><hr>
-    <button data-set="global">Global rules</button><button data-set="rules">Built-in rules</button><button data-set="vendors">Manufacturers</button><hr>
+    <button data-set="own">Profile rules</button><button data-set="global">Global rules</button><button data-set="rules">Built-in rules</button><button data-set="vendors">Manufacturers</button><hr>
     <button data-set="look">Appearance</button><button data-set="data">Backup</button><hr><button data-set="about">About</button>
   </div>
   <div id="settings-body">
     <div id="settings-message" role="status" hidden></div>
-    <div id="set-profile"></div><div id="set-global"></div><div id="set-rules"></div><div id="set-vendors"></div><div id="set-scan"></div><div id="set-look"></div><div id="set-data"></div><div id="set-about"></div>
+    <div id="set-profile"></div><div id="set-own"></div><div id="set-global"></div><div id="set-rules"></div><div id="set-vendors"></div><div id="set-scan"></div><div id="set-look"></div><div id="set-data"></div><div id="set-about"></div>
   </div>
   <div id="settings-grip" role="separator" aria-orientation="horizontal" aria-label="Height of the Settings window" tabindex="0" title="Drag to change the height. Double-click for the normal height."></div>
 </dialog>

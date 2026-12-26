@@ -28,7 +28,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Se
 h1 { font-size: 18px; margin: 0; white-space: nowrap; }
 h2 { font-size: 18px; margin: 0 0 4px; }
 h3 { font-size: 15px; margin: 18px 0 6px; }
-p { margin: 0 0 8px; max-width: 80ch; }
+p { margin: 0 0 8px; max-width: 80ch; } #tab-devices .title p { max-width: none; }
 .muted, .hint { color: var(--muted); }
 header { display: flex; align-items: center; gap: 8px 24px; padding: 0 20px; background: var(--card); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 nav { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
@@ -43,6 +43,8 @@ button:hover, .menu > summary:hover { background: var(--soft); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 button.primary:hover:enabled { filter: brightness(1.1); }
+button.ready:enabled { background: var(--soft); border-color: var(--accent); }
+button.ready:hover:enabled { background: color-mix(in srgb, var(--accent) 22%, var(--card)); }
 button.plain { border-color: transparent; background: none; color: var(--accent); }
 button.plain:hover { background: var(--soft); }
 input:not([type]), input[type=search], input[type=text], select, textarea { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; min-width: 0; }
@@ -78,7 +80,8 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .menu > div { position: absolute; right: 0; z-index: 5; margin-top: 4px; padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #0003; display: grid; gap: 2px; min-width: 190px; }
 .menu > div > * { padding: 4px 8px; border-radius: 4px; text-decoration: none; cursor: pointer; }
 .menu > div > *:hover { background: var(--soft); }
-#columns > div { right: auto; left: 0; }
+#devices-export { margin-left: auto; } .menu a { display: flex; align-items: center; gap: 8px; } .menu .excel { flex: none; width: 17px; color: #23834f; }
+#columns > div, #devices-columns > div { right: auto; left: 0; }
 .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .table-wrap.tall { max-height: calc(60vh / var(--scale, 1)); overflow-y: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
@@ -92,6 +95,11 @@ tbody tr:last-child td { border-bottom: 0; }
 tbody tr:nth-child(even) { background: var(--row); }
 #hosts tbody tr { cursor: pointer; }
 #hosts tbody tr:hover { background: var(--soft); }
+/* The copy icon is out of the flow, so it never moves or shortens the address. Room is kept for it unless the columns were resized. */
+.copyable { position: relative; } table:not(.sized) .copyable { margin-right: 8px; }
+.copy { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); width: 18px; height: 22px; padding: 0 2px 0 4px; border: 0; background: none; color: var(--muted); opacity: 0; }
+.copy svg { display: block; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+td:hover > .copyable .copy, td:hover > div > .copyable .copy, .copy:focus-visible { opacity: 1; } .copy:hover { background: none; color: var(--accent); }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .long { max-width: 260px; overflow-wrap: anywhere; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12.5px; white-space: nowrap; background: var(--soft); }
@@ -110,6 +118,7 @@ tbody tr:nth-child(even) { background: var(--row); }
 .row input.path { flex: 1 1 320px; }
 .edit td { padding: 4px 3px; } .edit input { width: 100%; min-width: 110px; padding-left: 8px; padding-right: 6px; } .edit select { width: 100%; } .edit button.plain { padding: 6px; }
 .edit [data-k=dhcp], .edit [data-k=block] { min-width: 174px; } .edit [data-k=name] { min-width: 130px; } .edit [data-k=note] { min-width: 84px; }
+.naming { display: flex; align-items: flex-end; gap: 12px; } .naming .field { flex: 1 1 0; min-width: 0; } .naming button { flex: 0 1 auto; max-width: 70%; white-space: normal; overflow-wrap: anywhere; }
 .numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: min(640px, calc(94vw / var(--scale, 1))); max-height: calc(90vh / var(--scale, 1)); }
 dialog::backdrop { background: #0007; }
@@ -117,6 +126,7 @@ dl { display: grid; grid-template-columns: 150px 1fr; gap: 5px 14px; margin: 12p
 dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
 textarea { width: 100%; min-height: 64px; font: inherit; color: inherit; resize: vertical; }
+#device { width: min(760px, calc(94vw / var(--scale, 1))); }
 dialog.big { width: min(860px, calc(94vw / var(--scale, 1))); }
 ul { margin: 6px 0; padding-left: 20px; }
 tr.click { cursor: pointer; }
@@ -214,7 +224,7 @@ tr.outlined { outline-offset: -2px; background: var(--soft) !important; }
 #settings-body h2 { margin-bottom: 10px; } .picker + .muted { margin-bottom: 14px; }
 .footer { border-top: 1px solid var(--line); padding-top: 14px; margin: 0; } .footer .plain { margin-left: auto; }
 #settings-body .footer { position: sticky; bottom: -18px; z-index: 1; padding-bottom: 18px; margin-bottom: -18px; background: var(--card); } /* the save buttons always show */
-#set-global .footer, #set-rules .footer { margin-top: 16px; }
+#set-own .footer, #set-global .footer, #set-rules .footer { margin-top: 16px; }
 #settings-body > div > :not(.footer) :is(input, select, textarea, button, .help) { scroll-margin-bottom: 76px; } /* so tabbing never leaves one behind the buttons */
 .range { max-width: 560px; }
 /* Column filters */

@@ -128,7 +128,7 @@ class Store:
                              for table, columns in list(value.items())[:10] if isinstance(columns, list)} \
                         if isinstance(value, dict) else {}
                 elif key == "settingsHeight":  # 0 is the normal height
-                    value = max(440, min(4000, int(value))) if isinstance(value, (int, float)) and value > 0 else 0
+                    value = max(480, min(4000, int(value))) if isinstance(value, (int, float)) and value > 0 else 0
                 settings[key] = value
             write_json(os.path.join(self.data, "settings.json"), settings)
             return settings
@@ -377,6 +377,16 @@ class Store:
             raise StoreError("That scan does not exist.")
         return record
 
+    def set_remark(self, scan_id, text):
+        """The person's own note on a saved scan. Empty text clears it."""
+        text = " ".join(str(text or "").split())
+        if len(text) > 200:
+            raise StoreError("Keep the note under 200 characters.")
+        with self.lock:
+            record = self.scan(scan_id)
+            record.pop("remark", None)
+            self.save_scan(dict(record, remark=text) if text else record)
+
     def scans(self):
         found = []
         with self.lock:
@@ -384,7 +394,7 @@ class Store:
                 try:
                     r = read_json(path)
                     found.append({k: r.get(k) for k in ("id", "profile", "profileKey", "building", "kind", "range",
-                                                        "state", "started", "finished", "thorough")}
+                                                        "state", "started", "finished", "thorough", "remark")}
                                  | {"found": len(r["hosts"])})
                 except (StoreError, AttributeError, KeyError, TypeError):
                     continue

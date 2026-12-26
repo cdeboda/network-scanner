@@ -58,13 +58,13 @@ function ask(title, text, yes, no = "Cancel") {
     box.showModal();
   });
 }
-// Asks for a name. Gives null when cancelled.
-function askName(title, label, value, yes) {
+// Asks for a name, or for text that may be left empty. Gives null when cancelled.
+function askName(title, label, value, yes, blank = false) {
   const box = $("#ask");
   return new Promise(done => {
-    const name = el("input", { type: "text", value }), end = value => { box.close(); done(value); };
+    const name = el("input", { type: "text", value, maxlength: blank ? 200 : undefined }), end = value => { box.close(); done(value); };
     box.oncancel = () => done(null);
-    box.replaceChildren(el("h2", {}, title), el("form", { onsubmit: e => { e.preventDefault(); if (name.value.trim()) end(name.value.trim()); else name.focus(); } },
+    box.replaceChildren(el("h2", {}, title), el("form", { onsubmit: e => { e.preventDefault(); if (blank || name.value.trim()) end(name.value.trim()); else name.focus(); } },
       el("label", { class: "field" }, label, name), el("div", { class: "buttons" }, el("button", { type: "button", onclick: () => end(null) }, "Cancel"), el("button", { class: "primary" }, yes))));
     box.showModal(); name.focus(); name.select();
   });
@@ -87,6 +87,16 @@ async function copy(text, what) {
   try { await navigator.clipboard.writeText(text); say(`Copied ${what}.`); }
   catch { say("The browser did not allow copying.", "error"); }
 }
+
+// An address in a table, with a copy icon that shows when it is pointed at. node is what to show, if not plain text.
+const SHEETS = () => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  svg.setAttribute("viewBox", "0 0 12 12"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", "M4 4h7v7H4zM8 4V1H1v7h3");
+  svg.append(path);
+  return svg;
+};
+const copyable = (text, node = text) => text && el("span", { class: "copyable" }, node,
+  el("button", { class: "copy", title: "Copy", "aria-label": `Copy ${text}`, onclick: e => { e.stopPropagation(); copy(text, text); } }, SHEETS()));
 
 /* ---------- getting started ---------- */
 // Shown until there is a saved scan, and then until the app is next opened, so the last steps can still be read.
@@ -634,7 +644,7 @@ function drawResults() {
   $("#result-state").textContent = state;
   $("#result-state").hidden = !state;
   $("#result-state").className = scan.state === "running" ? "tag info" : "tag warn-tag";
-  $("#result-sub").replaceChildren(...[["Range", scan.meta.range],
+  $("#result-sub").replaceChildren(...[["Note", scan.meta.remark], ["Range", scan.meta.range],
     ["Scanned", [whenShort(scan.started), scan.meta.finished && took(scan.meta)].filter(Boolean).join(", ")],
     ["Compared with", scan.previous && whenShort(scan.previous.started)]]
     .filter(([, text]) => text).flatMap(([label, text]) => [el("dt", {}, label), el("dd", {}, text)]));
@@ -675,13 +685,14 @@ function drawResults() {
 }
 function cell(h, key) {
   const v = valueOf(h, key);
-  if (key === "ip") return el("td", { class: "num" }, el("button", { class: "plain", style: "padding:0", onclick: e => { e.stopPropagation(); showDevice(h); } }, h.ip), h.self ? el("div", { class: "muted" }, "This computer") : null,
+  if (key === "ip") return el("td", { class: "num" }, copyable(h.ip, el("button", { class: "plain", style: "padding:0", onclick: e => { e.stopPropagation(); showDevice(h); } }, h.ip)), h.self ? el("div", { class: "muted" }, "This computer") : null,
     h.silent ? el("div", { class: "muted" }, "No answer when checked again") : null);
+  if (key === "mac") return el("td", { class: "num" }, copyable(v));
   if (key === "range" && v) return el("td", {}, el("span", { class: "tag " + (v === "Static" ? "info" : "") }, v));
   if (key === "change" && v) return el("td", {}, el("span", { class: changeOf(h) ? "tag warn-tag" : "muted" }, v));
   if (key === "web" && v) return el("td", { class: "num" }, el("a", { href: v, target: "_blank", rel: "noreferrer noopener" }, "Open"));
   if (key === "type" && !h.complete && scan.state === "running") return el("td", { class: "muted" }, "Checking\u2026");
-  return el("td", { class: ["mac", "ttl", "rtt"].includes(key) ? "num" : "long" }, String(v));
+  return el("td", { class: ["ttl", "rtt"].includes(key) ? "num" : "long" }, String(v));
 }
 $("#search").oninput = drawResults;
 $("#to-compare").onclick = () => { compareId = scan.id; openTab("compare"); };
@@ -692,13 +703,16 @@ function showDevice(h, naming = false) {
   const box = $("#device");
   const name = el("input", { type: "text", value: h.myName || "", maxlength: 100 }), note = el("textarea", { maxlength: 2000 });
   note.value = h.note || "";
-  const save = el("button", { onclick: tryIn(box, async () => {
+  const typed = () => JSON.stringify([name.value.trim(), note.value.trim()]), before = typed();
+  let saving = false;
+  const check = () => { save.disabled = saving || typed() === before; };  // gray until something changes
+  const save = el("button", { class: "ready", disabled: true, onclick: tryIn(box, async () => {
     if (save.disabled) return;
-    save.disabled = true;  // holding Enter must not save twice
+    saving = true; check();  // holding Enter must not save twice
     try {
       await api("/api/device", { id: h.id, name: name.value, note: note.value });
       box.close(); await reload(); say("Saved.");
-    } finally { save.disabled = false; }
+    } finally { saving = false; check(); }
   }) }, "Save name and notes");
   // Enter saves from the name box. In the notes it starts a new line, so there it takes Ctrl+Enter.
   const saveOnEnter = e => { if (e.key === "Enter" && !e.isComposing && (e.target === name || e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); } };
@@ -706,8 +720,10 @@ function showDevice(h, naming = false) {
   // Fills in the box without saving, so the name can still be changed. Enter or the save button keeps it.
   // A device that announces no name offers its hostname, without the network's part: iPad-125.local is iPad-125.
   const announced = (h.announced || "").trim().slice(0, 100), offer = announced || (h.hostname || "").trim().split(".")[0];
-  const use = offer && el("button", { title: "Fills in the name box. Nothing is saved yet.", onclick: () => { name.value = offer; use.hidden = true; name.focus(); } }, `Use ${announced ? "announced name" : "hostname"}: ${offer}`);
-  if (use) name.oninput = () => { use.hidden = name.value.trim() === offer; }, name.oninput();
+  const use = offer && el("button", { title: `Fills in the name box with "${offer}". Nothing is saved yet.`, onclick: () => { name.value = offer; use.hidden = true; check(); name.focus(); } }, `Use ${announced ? "announced name" : "hostname"}: ${offer}`);
+  note.oninput = check;
+  name.oninput = () => { check(); if (use) use.hidden = name.value.trim() === offer; };
+  name.oninput();
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && h.hostname + (h.nameSource ? ` (${h.nameSource})` : "")],
     ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
@@ -720,8 +736,7 @@ function showDevice(h, naming = false) {
     if (!$("#tab-devices").hidden) await showDevices();
   };
   fill(box, el("h2", {}, h.myName ? `${h.myName} (${h.ip})` : h.ip),
-    h.id && el("div", { class: "numbers" }, el("label", { class: "field" }, "Custom name", name)),
-    h.id && use && el("div", { class: "row" }, use),
+    h.id && el("div", { class: "naming" }, el("label", { class: "field" }, "Custom name", name), use),
     h.id && el("label", { class: "field", style: "margin-top:8px" }, "My notes", note),
     h.id && el("div", { class: "row" }, save, !h.mac && el("span", { class: "muted" }, "No MAC address, so these stay with this IP address in this profile.")),
     el("dl", {}, facts.filter(f => f[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
@@ -795,8 +810,8 @@ function makeRule(h, inScan) {
       box.close();
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       if (!$("#tab-devices").hidden) await showDevices();
-      say(`Saved the rule. You can change it under Settings, ${all.checked ? "Global rules" : "Profiles"}.`, "ok",
-        () => $$(`#set-${all.checked ? "global" : "profile"} tr`).find(tr => $("[data-k=contains]", tr)?.value === rule.contains && $("[data-k=field]", tr).value === rule.field));
+      say(`Saved the rule. You can change it under Settings, ${all.checked ? "Global rules" : "Profile rules"}.`, "ok",
+        () => $$(`#set-${all.checked ? "global" : "own"} tr`).find(tr => $("[data-k=contains]", tr)?.value === rule.contains && $("[data-k=field]", tr).value === rule.field));
     }) }, "Save rule")));
   draw(); box.showModal(); type.focus();
 }
@@ -831,6 +846,21 @@ function alertIn(box, text) {
 /* ---------- all devices ---------- */
 let known = [], knownSort = { key: "lastSeen", dir: -1 };
 const KNOWN = [["myName", "Custom name"], ["ip", "IP address"], ["mac", "MAC address"], ["device", "Device"], ["lastSeen", "Last seen"], ["firstSeen", "First seen"], ["note", "My notes"]];
+const hiddenKnown = () => new Set(S.settings.hiddenDeviceColumns || []);
+function drawKnownColumns() {
+  const list = $("#devices-columns > div");
+  const lastStays = () => { const on = $$(":checked", list); $$("input", list).forEach(i => i.disabled = on.length === 1 && i.checked); };
+  list.replaceChildren(...ordered("devices", KNOWN).map(([key, label]) => el("label", { class: "check" },
+    el("input", { type: "checkbox", checked: !hiddenKnown().has(key), onchange: tryDo(async e => {
+      const off = hiddenKnown();
+      if (e.target.checked) off.delete(key); else off.add(key);
+      S.settings.hiddenDeviceColumns = [...off];
+      lastStays(); drawDevices();
+      await api("/api/settings", { hiddenDeviceColumns: [...off] });
+    }) }), label)));
+  lastStays();
+}
+$("#devices-columns").ontoggle = () => { if ($("#devices-columns").open) drawKnownColumns(); };
 function sortKnown(key, dir) {
   knownSort = { key, dir };
   const order = $("#devices-order");
@@ -846,8 +876,9 @@ const listedDevices = () => S.settings.hideRandom ? known.filter(d => d.myName |
 function drawDevices() {
   const words = $("#devices-search").value.toLowerCase().split(/\s+/).filter(Boolean), { key, dir } = knownSort;
   $("#devices-hide").checked = S.settings.hideRandom;
-  $("#devices-export").disabled = !known.length;
-  $("#devices-export").title = `Every device in this profile, with your names, notes and dates${S.settings.hideRandom ? ", except the hidden ones" : ""}. A search or filter does not change it.`;
+  $("#devices-export").inert = !known.length;
+  $$("#devices-export a").forEach(a => a.href = `/api/export/${a.dataset.export}?profile=${encodeURIComponent(S.settings.activeProfile)}`);
+  $("#devices-export summary").title = `Every device in this profile, with your names, notes and dates${S.settings.hideRandom ? ", except the hidden ones" : ""}. A search or filter does not change it.`;
   const listed = listedDevices();
   tidyPicks("devices", listed);
   const rows = listed.filter(d => {
@@ -867,10 +898,10 @@ function drawDevices() {
   const box = $("#devices-body");
   if (!rows.length) drawPicks("devices", listed, 0);
   if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, listed.length ? "No devices match this search or filter." : known.length ? "Every device here has a randomized MAC address and is hidden." : "Run a scan with this profile and its devices will be listed here."));
-  const cols = ordered("devices", KNOWN);
+  const cols = ordered("devices", KNOWN).filter(c => !hiddenKnown().has(c[0]));
   const cells = d => ({
     myName: el("td", { class: "long" }, el("button", { class: d.myName ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d, !d.myName) }, d.myName || "Add a name")),
-    ip: el("td", { class: "num" }, lines(...d.ips)), mac: el("td", { class: "num" }, d.mac || "Not available"),
+    ip: el("td", { class: "num" }, lines(...d.ips.map(ip => copyable(ip)))), mac: el("td", { class: "num" }, copyable(d.mac) || "Not available"),
     device: el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor)),
     lastSeen: el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), firstSeen: el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
     note: el("td", { class: "long" }, d.note)
@@ -887,7 +918,6 @@ function drawDevices() {
   drawPicks("devices", listed, rows.length);
 }
 $("#devices-search").oninput = drawDevices;
-$("#devices-export").onclick = () => location.href = "/api/export/devices.xlsx?profile=" + encodeURIComponent(S.settings.activeProfile);
 $("#devices-hide").onchange = tryDo(async e => {
   S.settings.hideRandom = e.target.checked; drawDevices();
   await api("/api/settings", { hideRandom: S.settings.hideRandom });
@@ -924,7 +954,7 @@ async function showCompare() {
   const scans = S.scans;
   if (!scans.some(s => s.id === compareId)) compareId = scans.some(s => s.id === scan?.id) ? scan.id : scans[0]?.id || "";
   if (!compareId) return body.replaceChildren(el("p", { class: "empty" }, "Run a scan first, then compare it with your list here."));
-  const picker = el("select", { onchange: tryDo(async e => { compareId = e.target.value; await showCompare(); }) }, scans.map(s => el("option", { value: s.id }, `${s.building || s.range}, ${when(s.started)}`)));
+  const picker = el("select", { onchange: tryDo(async e => { compareId = e.target.value; await showCompare(); }) }, scans.map(s => el("option", { value: s.id }, [s.building || s.range, when(s.started), s.remark].filter(Boolean).join(", "))));
   picker.value = compareId;
   const top = el("div", { class: "toolbar" }, el("label", {}, "Scan ", picker));
   if (!S.workbook.loaded) return body.replaceChildren(top, el("p", { class: "empty" }, "Choose your master list above to compare it with this scan."));
@@ -958,6 +988,13 @@ async function showHistory() {
   S.scans = (await api("/api/state")).scans;
   drawHistory();
 }
+async function editRemark(s) {
+  const text = await askName("Note on this scan", `${s.building || s.range}, ${when(s.started)}`, s.remark || "", "Save", true);
+  if (text === null || text === (s.remark || "")) return;
+  S.scans = (await api("/api/scan/remark", { id: s.id, text })).scans;
+  if (scan?.id === s.id) { scan.meta.remark = S.scans.find(x => x.id === s.id)?.remark; drawResults(); }
+  drawHistory();
+}
 function drawHistory() {
   const box = $("#history"), pick = $("#history-profile"), chosen = pick.value;
   const names = new Map(S.scans.map(s => [s.profileKey || "", profileOf(s)]));
@@ -967,11 +1004,12 @@ function drawHistory() {
   const shown = S.scans.filter(s => !pick.value || "p:" + (s.profileKey || "") === pick.value);
   if (!S.scans.length) return box.replaceChildren(el("p", { class: "empty" }, "Finished scans are saved here."));
   box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
-    el("thead", {}, el("tr", {}, ["When", "Profile", "Location", "Range", "Devices", "Result", ""].map(t => el("th", {}, t)))),
+    el("thead", {}, el("tr", {}, ["When", "Profile", "Location", "Range", "Devices", "Result", "Note", ""].map(t => el("th", {}, t)))),
     el("tbody", {}, shown.map(s => el("tr", {},
       el("td", { class: "num" }, when(s.started), s.finished ? el("div", { class: "muted" }, took(s)) : null),
       el("td", { class: "long" }, profileOf(s)), el("td", {}, s.building || "\u2014"), el("td", { class: "long" }, s.range), el("td", { class: "num" }, s.found),
       el("td", {}, { done: "Complete", cancelled: "Stopped early", error: "Ended with an error" }[s.state] || s.state),
+      el("td", { class: "long" }, el("button", { class: s.remark ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", title: s.remark ? "Edit this note" : undefined, onclick: tryDo(() => editRemark(s)) }, s.remark || "Add a note")),
       el("td", { class: "num" }, el("button", { onclick: tryDo(async () => {
         if (scan?.state === "running") return say("Wait for the current scan to finish first.", "error");
         await openScan(s.id); openTab("scan");
@@ -1035,7 +1073,7 @@ function previewVendors(plan) {
   box.showModal();
 }
 /* The popup. Each section is redrawn on its own, so saving one never drops edits made in another. */
-const SECTIONS = { profile: () => drawProfile(), scan: () => drawScanSettings(), global: () => drawGlobal(), rules: () => drawRules(), vendors: () => drawVendors(), look: () => drawLook(), data: () => tryDo(drawData)(), about: () => drawAbout() };
+const SECTIONS = { profile: () => drawProfile(), scan: () => drawScanSettings(), own: () => drawOwnRules(), global: () => drawGlobal(), rules: () => drawRules(), vendors: () => drawVendors(), look: () => drawLook(), data: () => tryDo(drawData)(), about: () => drawAbout() };
 const SECTION_NAMES = Object.fromEntries($$("#settings-nav button").map(b => [b.dataset.set, b.textContent]));
 const saved = {};
 let section = "profile";
@@ -1097,14 +1135,14 @@ const closeSettings = tryDo(async () => {
 $("#open-settings").onclick = openSettings;
 
 // The Settings window's bottom edge changes its height. The window is centered, so it grows by twice the distance dragged.
-const LOWEST = 440;  // the whole menu shows
+const LOWEST = 480;  // the whole menu shows
 const settingsHeight = () => $("#settings").getBoundingClientRect().height / scale();
 function setSettingsHeight(height) {  // 0 is the normal height
   S.settings.settingsHeight = height && Math.round(Math.max(LOWEST, Math.min(height, innerHeight * .94 / scale())));
   showSettingsHeight();
 }
 function showSettingsHeight() {
-  const height = S.settings.settingsHeight;
+  const height = S.settings.settingsHeight && Math.max(LOWEST, S.settings.settingsHeight);
   if (height) $("#settings").style.setProperty("--tall", height + "px"); else $("#settings").style.removeProperty("--tall");
   $("#settings-grip").setAttribute("aria-valuenow", Math.round(settingsHeight()));
 }
@@ -1252,23 +1290,29 @@ async function drawAbout() {
     el("div", { class: "row" }, small(versions.join(" · ")), el("button", { type: "button", class: "small", onclick: () => copy(details.join("\n"), "these details") }, "Copy details")),
     file("Changelog", about.changelog), file("Readme", about.readme));
 }
-let editing = "";  // the profile being edited, which need not be the one in use
+let editing = "";  // the profile being edited in Profiles and in Profile rules, which need not be the one in use
+let ownRules = () => [];  // the rules on screen in Profile rules
+const drawEdited = () => { drawProfile(); drawOwnRules(); };
+const inUseText = key => el("p", { class: "muted" }, key === S.settings.activeProfile ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`);
+function profilePicker() {
+  const pick = el("select", { "data-pick": true, onchange: tryDo(async () => {
+    const next = pick.value;
+    pick.value = editing;
+    if (unsaved().some(n => n === "profile" || n === "own") && !await ask("Discard unsaved changes?", `Your changes to ${S.profiles[editing].name} are not saved.`, "Discard changes", "Keep editing")) return;
+    editing = next; drawEdited();
+  }) }, profileOptions());
+  pick.value = editing;
+  return pick;
+}
 function drawProfile() {
   if (!S.profiles[editing]) editing = S.settings.activeProfile;
   const key = editing, inUse = key === S.settings.activeProfile;
-  let p = S.profiles[key] || profile();
-  const pick = el("select", { "data-pick": true, onchange: tryDo(async () => {
-    const next = pick.value;
-    pick.value = key;
-    if (contents("profile") !== saved.profile && !await ask("Discard unsaved changes?", `Your changes to ${p.name} are not saved.`, "Discard changes", "Keep editing")) return;
-    editing = next; drawProfile();
-  }) });
+  let p = S.profiles[key];
   // The list of profiles, which turns into a box for the name while renaming.
   const picker = el("div", { class: "row picker" });
   const showPicker = () => {
-    pick.replaceChildren(...profileOptions()); pick.value = key;
     // Renaming saves the whole profile, so one that could not be read is left alone.
-    fill(picker, el("label", { class: "field" }, "Profile", pick), !p.problem && el("button", { type: "button", id: "rename-profile", onclick: rename }, "Rename"));
+    fill(picker, el("label", { class: "field" }, "Profile", profilePicker()), !p.problem && el("button", { type: "button", id: "rename-profile", onclick: rename }, "Rename"));
   };
   const rename = () => {
     const name = el("input", { type: "text", value: p.name, "data-pick": true });
@@ -1276,8 +1320,9 @@ function drawProfile() {
     const save = el("button", { type: "button", class: "primary", onclick: tryDo(async () => {
       if (name.value.trim() === p.name) return back();
       // Sent with what was last saved, so other changes on screen stay unsaved.
-      const r = await api("/api/profile/save", { key, profile: { ...p, name: name.value } });
+      const r = await api("/api/profile/save", { key, profile: { ...S.profiles[key], name: name.value } });
       S.profiles = r.profiles; p = S.profiles[key];
+      $("#set-own [data-pick]").replaceWith(profilePicker());
       if (inUse) fillProfile(true); else listProfiles();
       back(); say("Renamed the profile.");
     }) }, "Save name");
@@ -1304,35 +1349,34 @@ function drawProfile() {
       + (left.length ? ` These need a static range and a whole block that includes it: ${left.join(", ")}.` : ""), done ? "ok" : "error");
   });
   const skip = el("input", { type: "text", value: p.skip || "", placeholder: "192.168.1.5, 192.168.1.20-192.168.1.30" });
-  const rules = editor(RULE_COLUMNS, p.rules, "Add device rule");
-  const store = async (saveKey, profileName) => {
-    const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules: filledRules(rules.read()), skip: skip.value } });
+  const store = async (saveKey, profileName, rules) => {
+    const r = await api("/api/profile/save", { key: saveKey, profile: { name: profileName, buildings: buildings.read(), rules, skip: skip.value } });
     S.profiles = r.profiles;
     editing = r.key;
     Object.assign(S, await api("/api/here"));  // the ranges may have changed
     if (r.key === S.settings.activeProfile) fillProfile(true); else { listProfiles(); drawHere(); }
     drawProfile();
+    if (r.key !== key) drawOwnRules();
   };
   fill($("#set-profile"), el("h2", {}, "Profiles"), p.problem ? el("div", { class: "note" }, "This profile file has a problem: " + p.problem) : null,
     Object.entries(S.profiles).filter(([k, other]) => k !== key && other.problem).map(([, other]) => el("div", { class: "note" }, `The file for ${other.name} has a problem. Pick it in the Profile list to see what is wrong.`)),
     el("p", { class: "muted" }, "A profile holds one site's locations and their address ranges. Ranges can be a network (192.168.1.0/24), a span (192.168.2.0-192.168.7.254), or several separated by commas."),
     picker,
-    el("p", { class: "muted" }, inUse ? "This is the profile you are scanning with." : `You are still scanning with ${profile().name}. To switch, use Profile at the top of the app.`),
+    inUseText(key),
     panel("Locations", buildings.node,
     el("div", { class: "row" }, el("button", { type: "button", onclick: fillDhcp }, "Fill in empty DHCP ranges"),
       el("span", { class: "muted" }, "Uses the rest of each whole block after the static range. Check with IT that DHCP really uses it."))),
     panel("Addresses to skip", el("label", { class: "field" }, "Scans with this profile never contact these addresses or ranges. Separate them with commas.", skip)),
-    panel("Device rules", el("p", { class: "muted" }, "Rules for this profile only. They are checked first, before your global rules and the built-in ones."), rules.node),
-    footer(el("button", { class: "primary", "data-save": "profile", onclick: tryDo(async () => { await store(key, p.name); say("Saved the profile."); }) }, "Save profile"),
+    footer(el("button", { class: "primary", "data-save": "profile", onclick: tryDo(async () => { await store(key, p.name, S.profiles[key].rules); say("Saved the profile."); }) }, "Save profile"),
       el("button", { onclick: tryDo(async () => {
         const name = await askName("Save as a new profile", "Name for the new profile", p.name + " copy", "Save");
         if (name === null) return;
-        await store("", name); say("Made a new profile. You are now editing it.");
+        await store("", name, filledRules(ownRules())); say("Made a new profile. You are now editing it.");
       }) }, "Save as a new profile"),
       el("button", { class: "plain", onclick: tryDo(async () => {
         if (!await ask("Delete this profile?", `${p.name} and its ${plural(p.buildings.length, "location")} will be removed. Saved scans are kept.`, "Delete", "Keep it")) return;
         const r = await api("/api/profile/delete", { key });
-        S.profiles = r.profiles; S.settings = r.settings; Object.assign(S, await api("/api/here")); if (inUse) fillProfile(); else { listProfiles(); drawHere(); } editing = S.settings.activeProfile; drawProfile(); say("Deleted the profile.");
+        S.profiles = r.profiles; S.settings = r.settings; Object.assign(S, await api("/api/here")); if (inUse) fillProfile(); else { listProfiles(); drawHere(); } editing = S.settings.activeProfile; drawEdited(); say("Deleted the profile.");
       }) }, "Delete profile")));
   drawn("profile");
 }
@@ -1340,6 +1384,24 @@ function drawProfile() {
 // The rules that come with the app. Only the name each one gives can be changed, so matching and order stay reliable.
 const RULE_COLUMNS = [{ key: "field", label: "Look in", options: FIELDS }, { key: "contains", label: "For this text" }, { key: "type", label: "Then call it" }];
 const filledRules = rules => rules.filter(r => r.contains || r.type);
+function drawOwnRules() {
+  if (!S.profiles[editing]) editing = S.settings.activeProfile;
+  const key = editing, p = S.profiles[key];
+  const rules = editor(RULE_COLUMNS, p.rules, "Add profile rule");
+  ownRules = rules.read;
+  fill($("#set-own"), el("h2", {}, "Profile rules"),
+    el("p", { class: "muted" }, "Your own rules for one profile. They are checked first, before your global rules and the built-in rules."),
+    el("div", { class: "row picker" }, el("label", { class: "field" }, "Profile", profilePicker())),
+    inUseText(key),
+    ...(p.problem ? [el("div", { class: "note" }, `The profile ${p.name} has a problem. Fix it under Profiles first.`)] : [rules.node,
+      footer(el("button", { class: "primary", "data-save": "own", onclick: tryDo(async () => {
+        // Sent with what was last saved, so changes on screen in Profiles stay unsaved.
+        S.profiles = (await api("/api/profile/save", { key, profile: { ...S.profiles[key], rules: filledRules(rules.read()) } })).profiles;
+        if (scan && scan.state !== "running") await openScan(scan.id, true);
+        drawOwnRules(); say("Saved the profile rules.");
+      }) }, "Save profile rules"))]));
+  drawn("own");
+}
 function drawGlobal() {
   const rules = editor(RULE_COLUMNS, S.globalRules, "Add global rule");
   fill($("#set-global"), el("h2", {}, "Global rules"),
@@ -1378,7 +1440,7 @@ function drawRules() {
   } });
   fill($("#set-rules"), el("h2", {}, "Built-in rules"),
     el("p", { class: "muted" }, "Checked in the order of the numbers, and the first match decides the device type. Change what a device type is called here. Your changes apply to every profile and are kept when the app is updated."),
-    el("p", { class: "muted" }, "To look for different text, add your own rule under Profiles or Global rules. Your own rules are checked first."),
+    el("p", { class: "muted" }, "To look for different text, add your own rule under Profile rules or Global rules. Your own rules are checked first."),
     el("div", { class: "toolbar" }, search),
     el("div", { class: "table-wrap edit rules" }, el("table", {}, el("thead", {}, el("tr", {}, ["Order", "Looks for", "Looks in", "Calls it", ""].map(t => el("th", {}, t)))), rows.map(x => x.row))), none,
     footer(el("button", { class: "primary", "data-save": "rules", onclick: tryDo(async () => {
