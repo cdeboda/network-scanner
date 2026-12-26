@@ -338,6 +338,34 @@ async function openScan(id, quiet) {
   drawResults();
 }
 
+/* ---------- pinned to the top ---------- */
+/* The top bar with its message, the progress of a running scan, and the column headings of the Scan and Devices tables
+   stay in view. The style sheet does the pinning, below what is already pinned. A table wider than the page scrolls
+   sideways in its own box, where headings can't be pinned that way, so those are moved along here. */
+function pin() {
+  const top = $("#top"), progress = $("#progress");
+  if (!top) return;  // the app was stopped
+  const height = node => node.getBoundingClientRect().height;
+  const small = height($("header")) > innerHeight / 5;  // leaves the room to the list, and pins only the headings
+  const bar = small ? 0 : height(top), all = bar + (small || progress.hidden ? 0 : height(progress) - 1);
+  root.classList.toggle("small", small);
+  root.style.setProperty("--bar", bar / scale() + "px"); root.style.setProperty("--pinned", all / scale() + "px");
+  progress.classList.toggle("stuck", !small && progress.getBoundingClientRect().top < bar);
+  for (const table of $$(".pins > table")) {
+    const box = table.parentElement.getBoundingClientRect(), size = table.getBoundingClientRect(), head = table.tHead;
+    if (!size.height) continue;  // on a tab that is not open
+    const wide = size.width > box.width;
+    table.parentElement.classList.toggle("wide", wide);
+    const down = wide ? Math.min(all - 1 - size.top, size.height - height(head)) : 0;
+    head.style.transform = down > 0 ? `translateY(${down / scale()}px)` : "";
+  }
+  placeFilter();  // an open filter list stays under its heading
+}
+const pinned = new ResizeObserver(pin);
+["#top", "#progress", "main"].forEach(s => pinned.observe($(s)));
+document.addEventListener("scroll", pin, { passive: true });
+window.addEventListener("resize", pin);
+
 /* ---------- column order ---------- */
 // Returns the columns in the user's order. One the saved order doesn't know follows its usual neighbor.
 function ordered(name, columns) {
@@ -420,6 +448,7 @@ function sizable(table, name, keys) {
     };
   });
   applyWidths(table);
+  pinned.observe(table);
 }
 function applyWidths(table) {
   const widths = widthsOf(table.dataset.name);
@@ -573,7 +602,7 @@ function placeFilter() {
   node.style.left = (Math.max(8, Math.min(at.left, document.documentElement.clientWidth - width - 8)) + scrollX) / scale() + "px";
   node.style.top = (at.bottom + 4 + scrollY) / scale() + "px";
 }
-document.addEventListener("pointerdown", e => { if (filterMenu && !filterMenu.node.contains(e.target) && !e.target.closest("[data-filter]")) closeFilter(false); });
+document.addEventListener("pointerdown", e => { if (filterMenu && e.target !== document && !filterMenu.node.contains(e.target) && !e.target.closest("[data-filter]")) closeFilter(false); });
 document.addEventListener("scroll", e => { if (filterMenu && e.target !== document && !filterMenu.node.contains(e.target)) placeFilter(); }, true);
 window.addEventListener("resize", placeFilter);
 // Says above the table what is filtered, which is also how to clear the filter of a hidden column.
@@ -846,7 +875,7 @@ function drawDevices() {
     lastSeen: el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), firstSeen: el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
     note: el("td", { class: "long" }, d.note)
   });
-  box.replaceChildren(el("div", { class: "table-wrap" }, el("table", {},
+  box.replaceChildren(el("div", { class: "table-wrap pins" }, el("table", {},
     el("thead", {}, el("tr", {}, cols.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },
       heading("devices", k, label + (key === k ? (dir > 0 ? " \u25B4" : " \u25BE") : ""), () => {
         sortKnown(k, key === k ? -dir : k.endsWith("Seen") ? -1 : 1);  // dates start with the newest
@@ -1447,6 +1476,7 @@ $("#quit").onclick = tryDo(async () => {
   await api("/api/quit", {});
   document.body.replaceChildren(el("main", {}, el("h1", {}, "Network Scanner has stopped"), el("p", {}, "You can close this tab. Use the .bat file to start it again.")));
   scan = null;
+  window.close();  // browsers allow this for a tab the app opened; in any other, the message above stays
 });
 tryDo(async () => {
   S = await api("/api/state");

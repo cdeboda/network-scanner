@@ -6,7 +6,7 @@ Finds the devices on a network and shows what they are. Works on any network, an
 
 1. Extract the whole zip to a folder you can write to, such as Documents.
 2. Double-click "Network Scanner.bat".
-3. The app opens in your browser. Keep the black window open while you use it. To stop, choose Quit in the app or close that window.
+3. The app opens in your browser. Keep the black window open while you use it. To stop, choose Quit in the app, which closes the black window and the browser tab. If the browser keeps the tab open, close it yourself.
 
 On a new install, the Getting started steps on the Scan tab lead you through adding locations, a first scan and choosing your Excel list.
 

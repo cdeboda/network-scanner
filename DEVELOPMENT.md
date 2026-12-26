@@ -41,6 +41,6 @@ gh release create v<version> --verify-tag --title "Network Scanner <version>" --
 ```
 
 `check_release.py` stops if a zip holds anything but the app's files in Git and the Python package.
-Then delete the `next-<version>` branch, but only if everything in it is already in `main`.
+Then delete the `next/<version>` branch, but only if everything in it is already in `main`.
 
 Scans, profiles, backups and Excel files are private and ignored by Git. Keep them out of the repository.

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="top">
 <header>
   <h1>Network Scanner <button id="version" class="plain" title="About this version"></button></h1>
   <nav role="tablist" aria-label="Sections">
@@ -26,6 +27,7 @@
   </div>
 </header>
 <div id="message" role="status" hidden></div>
+</div>
 <main>
   <section id="tab-scan" role="tabpanel">
     <div id="setup" class="card" role="region" aria-labelledby="setup-title" hidden></div>
@@ -61,7 +63,7 @@
           <a data-export="scan.xlsx">Excel file</a><a data-export="scan.csv">CSV file</a></div></details>
       </div>
       <div id="hosts-picks" class="picks" hidden></div>
-      <div class="table-wrap"><table id="hosts"><thead></thead><tbody></tbody></table></div>
+      <div class="table-wrap pins"><table id="hosts"><thead></thead><tbody></tbody></table></div>
       <p id="empty" class="empty" hidden></p>
       <details id="gone" class="card" hidden><summary></summary><ul></ul></details>
     </div>

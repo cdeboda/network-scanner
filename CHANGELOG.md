@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.0 - 2026-12-25
+- The top bar, with the tabs, Profile, Settings and Quit, stays in view when you scroll. So do messages such as "Saved."
+- The column headings on Scan and Devices stay in view above a long list, with their sorting and filters.
+- While a scan runs, its progress and the Stop button stay in view.
+- Quit now closes the browser tab as well as the black window, when the app opened the tab. If the browser does not allow it, the "has stopped" message stays.
+
 ## 1.14.2 - 2026-12-25
 - Each version is now also on the GitHub Releases page, with its full and app-only zips.
 - For a source download from GitHub, Setup.bat gets the python folder. The full zip already has it.
