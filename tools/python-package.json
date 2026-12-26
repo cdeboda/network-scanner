@@ -1,0 +1,7 @@
+{
+  "version": "3.13.17",
+  "sha256": "dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5",
+  "url": "https://api.nuget.org/v3-flatcontainer/python/{0}/python.{0}.nupkg",
+  "leaveOut": ["Lib/test/", "Lib/idlelib/", "Lib/ensurepip/", "Lib/tkinter/", "Lib/turtledemo/", "Lib/lib2to3/",
+               "Lib/site-packages/", "Lib/venv/", "include/", "libs/"]
+}

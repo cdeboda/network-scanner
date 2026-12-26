@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.14.2 - 2026-12-25
+- Each version is now also on the GitHub Releases page, with its full and app-only zips.
+- For a source download from GitHub, Setup.bat gets the python folder. The full zip already has it.
+
 ## 1.14.1 - 2026-12-25
 - The Save buttons in Settings are gray until you change something in that section, and again after you save.
 - The Settings window is taller, so Scan settings fits without scrolling. On a smaller screen, its Save button stays at the bottom of the window.

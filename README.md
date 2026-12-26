@@ -12,6 +12,12 @@ On a new install, the Getting started steps on the Scan tab lead you through add
 
 Nothing is installed and no administrator rights are needed. The app runs only on your computer, and other computers cannot open it.
 
+## Getting it from GitHub
+
+Most people should download the full zip from the repository's Releases page. It has everything, so follow the steps above.
+
+Setup.bat is only for a source download (Code, then Download ZIP), which has no python folder. Extract the zip and double-click "Setup.bat". It downloads Python from nuget.org, checks it and makes the python folder, and installs nothing on your computer. Then start the app with "Network Scanner.bat".
+
 ## Scanning
 
 1. Connect to the network you want to scan. MAC addresses can only be read from the network you are connected to.

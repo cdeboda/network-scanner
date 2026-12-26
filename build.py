@@ -6,15 +6,15 @@ output folder    where the zips go (default: out)
 --python NUPKG   a copy of the Python package you downloaded yourself. It is checked the same way.
 
 The python folder comes from the official Windows package that the Python Software Foundation
-publishes on nuget.org. To move to another Python version, change PYTHON_VERSION and PYTHON_SHA256.
+publishes on nuget.org. To move to another Python version, change tools/python-package.json.
 """
-import argparse, hashlib, os, re, sys, urllib.request, zipfile
+import argparse, hashlib, json, os, re, sys, urllib.request, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
-PYTHON_VERSION = "3.13.17"
-PYTHON_SHA256 = "dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5"
-PYTHON_URL = "https://api.nuget.org/v3-flatcontainer/python/{0}/python.{0}.nupkg".format(PYTHON_VERSION)
-SKIP_LIB = ("Lib/test/", "Lib/idlelib/", "Lib/ensurepip/", "Lib/tkinter/", "Lib/turtledemo/", "Lib/lib2to3/",
-            "Lib/site-packages/", "Lib/venv/", "include/", "libs/")
+PACKAGE = json.load(open(os.path.join(HERE, "tools", "python-package.json"), encoding="utf-8"))  # Setup.bat uses it too
+PYTHON_VERSION, PYTHON_SHA256 = PACKAGE["version"], PACKAGE["sha256"]
+PYTHON_URL = PACKAGE["url"].format(PYTHON_VERSION)
+SKIP_LIB = tuple(PACKAGE["leaveOut"])
+TOP_FILES = ("Network Scanner.bat", "README.md", "CHANGELOG.md")
 def app_files():
     for folder, dirs, names in os.walk(os.path.join(HERE, "app")):
         dirs[:] = sorted(d for d in dirs if d != "__pycache__")
@@ -43,6 +43,15 @@ def python_package(path):
         with open(path, "wb") as f:
             f.write(data)
     return path
+def python_files(package):
+    """(name, contents) for each file of the python folder. tools/setup-windows.ps1 picks the same ones."""
+    for info in package.infolist():
+        if info.filename.startswith("tools/") and not info.is_dir():
+            name = info.filename[6:]
+            if not name.startswith(SKIP_LIB) and "__pycache__" not in name:
+                yield name, package.read(info)
+def version_and_date():
+    return open(os.path.join(HERE, "app", "VERSION.txt")).read().split()
 def last_docs(last):
     if not last:
         return {}
@@ -50,7 +59,7 @@ def last_docs(last):
         return {name[len("Network Scanner/"):]: before.read(name) for name in before.namelist() if name.count("/") == 1}
 def main(out, last=None, nupkg=None):
     nupkg, before = python_package(nupkg), last_docs(last)
-    version, date = open(os.path.join(HERE, "app", "VERSION.txt")).read().split()
+    version, date = version_and_date()
     newest = re.search(r"(?m)^## (.+)$", open(os.path.join(HERE, "CHANGELOG.md"), encoding="utf-8").read()).group(1)
     if newest != "%s - %s" % (version, date):
         sys.exit("The newest entry in CHANGELOG.md is \"%s\", but app/VERSION.txt says %s, %s." % (newest, version, date))
@@ -59,18 +68,15 @@ def main(out, last=None, nupkg=None):
     with zipfile.ZipFile(full, "w", zipfile.ZIP_DEFLATED) as f, zipfile.ZipFile(small, "w", zipfile.ZIP_DEFLATED) as s:
         for path, name in app_files():
             s.writestr(name, read(path)); f.writestr("Network Scanner/" + name, read(path))
-        for name in ("Network Scanner.bat", "README.md", "CHANGELOG.md"):
+        for name in TOP_FILES:
             text = read(os.path.join(HERE, name))
             f.writestr("Network Scanner/" + name, text)
             if name == "CHANGELOG.md" or text != before.get(name):
                 s.writestr(name, text)
         f.writestr(zipfile.ZipInfo("Network Scanner/data/"), b"")
         with zipfile.ZipFile(nupkg) as package:
-            for info in package.infolist():
-                if info.filename.startswith("tools/") and not info.is_dir():
-                    name = info.filename[6:]
-                    if not name.startswith(SKIP_LIB) and "__pycache__" not in name:
-                        f.writestr("Network Scanner/python/" + name, package.read(info))
+            for name, data in python_files(package):
+                f.writestr("Network Scanner/python/" + name, data)
     for path in (full, small):
         print(path, "%.1f MB" % (os.path.getsize(path) / 1e6))
 if __name__ == "__main__":

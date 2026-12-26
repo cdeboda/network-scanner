@@ -13,6 +13,7 @@ Network_Scanner_backup_*.zip
 
 # Built or downloaded, not source
 /python/
+/python.unfinished/
 /out*/
 *.zip
 *.nupkg

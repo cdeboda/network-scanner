@@ -1,5 +1,5 @@
 """python3 -I tests/test_app.py   (no network access needed)"""
-import zlib, csv, http.server, io, json, os, re, shutil, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
+import zlib, csv, hashlib, http.server, io, json, os, re, shutil, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from unittest import mock
@@ -558,4 +558,41 @@ class Web(unittest.TestCase):
         k = json.loads(self.call("/api/profile/save", {"profile": {"name": "CON", "buildings": [{"name": "B", "dhcp": "10.1.0.0/24, 10.2.0.5-9"}]}})[1])["key"]
         self.assertEqual(k, "profile-con"); self.assertEqual(self.call("/api/profile/delete", {"key": k})[0], 200)
         self.assertEqual(self.call("/api/corrections", {"items": [{"prefix": "0", "vendor": "x"}]})[0], 400)
+class Release(unittest.TestCase):
+    """build.py, Setup.bat and tools/check_release.py. A small made-up package stands in for Python."""
+    ROOT = os.path.dirname(HERE)
+    def setUp(self):
+        sys.path[:0] = [self.ROOT, os.path.join(self.ROOT, "tools")]; self.addCleanup(lambda: [sys.path.remove(x) for x in (self.ROOT, os.path.join(self.ROOT, "tools"))])
+        import build, check_release
+        self.build, self.check, self.dir = build, check_release, tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.dir)
+        package = os.path.join(self.dir, "p.nupkg")
+        with zipfile.ZipFile(package, "w") as z:
+            for name in ("tools/python.exe", "tools/Lib/ssl.py", "tools/Lib/__pycache__/ssl.pyc", "tools/Lib/test/a.py", "tools/include/a.h", "python.nuspec"): z.writestr(name, name)
+        with mock.patch.object(build, "PYTHON_SHA256", hashlib.sha256(open(package, "rb").read()).hexdigest()), mock.patch.object(build.re, "search", return_value=mock.Mock(group=lambda n: "%s - %s" % tuple(build.version_and_date()))), mock.patch("builtins.print"):
+            build.main(self.dir, None, package)
+        self.zips = [os.path.join(self.dir, "Network-Scanner-%s-%s.zip" % (build.version_and_date()[0], kind)) for kind in ("full", "app-only")]
+        with zipfile.ZipFile(package) as z: self.python = dict(build.python_files(z))
+    def test_one_place(self):
+        """Setup.bat and build.py read the same file, so the version, SHA-256 and parts left out can't differ."""
+        with open(os.path.join(self.ROOT, "tools", "python-package.json"), encoding="utf-8") as f: package = json.load(f)
+        self.assertEqual((self.build.PYTHON_VERSION, self.build.PYTHON_SHA256, list(self.build.SKIP_LIB)), (package["version"], package["sha256"], package["leaveOut"]))
+        for name in ("build.py", "tools/setup-windows.ps1"):
+            with open(os.path.join(self.ROOT, name), encoding="utf-8") as f: text = f.read()
+            self.assertIn("python-package.json", text); self.assertNotIn(package["version"], text); self.assertNotIn(package["sha256"], text)
+            for part in package["leaveOut"]: self.assertNotIn(part, text)
+    def test_zips(self):
+        full, small = (zipfile.ZipFile(z).namelist() for z in self.zips)
+        self.assertEqual([x for x in full if "/python/" in x], ["Network Scanner/python/python.exe", "Network Scanner/python/Lib/ssl.py"])
+        self.assertEqual({x.split("/")[1] for x in full}, {"app", "data", "python", "Network Scanner.bat", "README.md", "CHANGELOG.md"})
+        self.assertEqual({x.split("/")[0] for x in small}, {"app", "Network Scanner.bat", "README.md", "CHANGELOG.md"})
+    def test_check(self):
+        """Anything that isn't the app or Python stops a release."""
+        allowed = {x for x in zipfile.ZipFile(self.zips[1]).namelist()} | {"Setup.bat"}; full, small = self.zips
+        self.assertEqual(self.check.problems(full, "Network Scanner/", allowed, self.python) + self.check.problems(small, "", allowed, self.python), [])
+        for path, top, names in ((full, "Network Scanner/", ("data/scans/a.json", "backups/a.zip", "list.xlsx", "app/devices.json", "python/extra.py", "Setup.bat")), (small, "", ("data/settings.json", "app/list.xlsx", "Setup.bat"))):
+            with zipfile.ZipFile(path, "a") as z:
+                for name in names: z.writestr(top + name, "x")
+            self.assertEqual(len(self.check.problems(path, top, allowed, self.python)), len(names))
+    def test_notes(self):
+        self.assertTrue(self.check.notes("1.14.1").startswith("- ")); self.assertNotIn("## ", self.check.notes("1.14.1")); self.assertNotIn("column headings", self.check.notes("1.14.1"))
 if __name__ == "__main__": unittest.main()
