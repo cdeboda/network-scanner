@@ -24,7 +24,7 @@ function el(tag, props = {}, ...children) {
 const fill = (node, ...children) => node.replaceChildren(...children.flat().filter(c => c !== null && c !== undefined && c !== false && c !== ""));
 async function api(path, body, extra) {
   const options = body === undefined ? {} : {
-    method: "POST", headers: { "X-Ping-Sweep": "1", ...(extra || { "Content-Type": "application/json" }) },
+    method: "POST", headers: { "X-Network-Scanner": "1", ...(extra || { "Content-Type": "application/json" }) },
     body: extra ? body : JSON.stringify(body)
   };
   let reply;
@@ -1038,6 +1038,7 @@ const unsaved = () => Object.keys(SECTIONS).filter(n => n in saved && contents(n
 function markUnsaved() {
   const names = unsaved();
   $$("#settings-nav button").forEach(b => b.classList.toggle("unsaved", names.includes(b.dataset.set)));
+  $$("#settings [data-save]").forEach(b => b.disabled = !names.includes(b.dataset.save));  // gray while there is nothing to save
 }
 function drawn(name) { saved[name] = contents(name); markUnsaved(); drawReminders(); }
 function openSection(name) {
@@ -1265,7 +1266,7 @@ function drawProfile() {
       el("span", { class: "muted" }, "Uses the rest of each whole block after the static range. Check with IT that DHCP really uses it."))),
     panel("Addresses to skip", el("label", { class: "field" }, "Scans with this profile never contact these addresses or ranges. Separate them with commas.", skip)),
     panel("Device rules", el("p", { class: "muted" }, "Rules for this profile only. They are checked first, before your global rules and the built-in ones."), rules.node),
-    footer(el("button", { class: "primary", onclick: tryDo(async () => { await store(key, p.name); say("Saved the profile."); }) }, "Save profile"),
+    footer(el("button", { class: "primary", "data-save": "profile", onclick: tryDo(async () => { await store(key, p.name); say("Saved the profile."); }) }, "Save profile"),
       el("button", { onclick: tryDo(async () => {
         const name = await askName("Save as a new profile", "Name for the new profile", p.name + " copy", "Save");
         if (name === null) return;
@@ -1288,7 +1289,7 @@ function drawGlobal() {
     el("p", { class: "muted" }, "Your own rules for every profile, including ones you add later. They are kept when the app is updated."),
     el("p", { class: "muted" }, "A profile's own device rules are checked first, then these, then the built-in rules."),
     rules.node,
-    el("div", { class: "row" }, el("button", { class: "primary", onclick: tryDo(async () => {
+    el("div", { class: "row" }, el("button", { class: "primary", "data-save": "global", onclick: tryDo(async () => {
       S.globalRules = await api("/api/global-rules", { items: filledRules(rules.read()) });
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       drawGlobal(); say("Saved the global rules.");
@@ -1321,7 +1322,7 @@ function drawRules() {
   fill($("#set-rules"), el("h2", {}, "Built-in rules"),
     el("p", { class: "muted" }, "Checked in the order of the numbers, and the first match decides the device type. Change what a device type is called here. Your changes apply to every profile and are kept when the app is updated."),
     el("p", { class: "muted" }, "To look for different text, add your own rule under Profiles or Global rules. Your own rules are checked first."),
-    el("div", { class: "toolbar" }, search, el("button", { class: "primary", onclick: tryDo(async () => {
+    el("div", { class: "toolbar" }, search, el("button", { class: "primary", "data-save": "rules", onclick: tryDo(async () => {
       const kept = Object.fromEntries(Object.entries(names).filter(([id]) => !S.builtInRules.some(r => r.id === id)));
       for (const { input, r } of rows) { const name = input.value.trim(); if (name && name !== r.type) r.ids.forEach(id => kept[id] = name); }
       S.settings = await api("/api/settings", { typeNames: kept });
@@ -1357,7 +1358,7 @@ function drawVendors() {
     ...(oldList() ? [el("div", { class: "note" }, "This list is more than six months old, so newer devices may have no manufacturer. Choose Check for updates to get the latest one.")] : []),
     el("p", { class: "muted" }, "This downloads the full public list from IEEE and shows what would change. Nothing changes until you choose Apply. Your devices' MAC addresses are never sent anywhere."), el("div", { class: "row" }, update, undo || "")),
     panel("Your corrections", el("p", { class: "muted" }, "These win over the IEEE list and are kept when the list or the app is updated."), fixes.node),
-    footer(el("button", { class: "primary", onclick: tryDo(async () => {
+    footer(el("button", { class: "primary", "data-save": "vendors", onclick: tryDo(async () => {
       S.corrections = await api("/api/corrections", { items: fixes.read() });
       if (scan && scan.state !== "running") await openScan(scan.id, true);
       drawVendors(); say("Saved your corrections.");
@@ -1429,7 +1430,7 @@ function drawScanSettings() {
     panel("What to ask devices", text("ports", "Ports to check"),
       check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, Google, Nest, Roku and Samsung TVs). The app never signs in or changes a device.")),
     panel("Your Excel list", text("reservedWords", "Words that mark a row in your list as reserved or not deployed")),
-    footer(el("button", { class: "primary", onclick: tryDo(async () => {
+    footer(el("button", { class: "primary", "data-save": "scan", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, read(i.dataset.s)])));
       drawScanSettings(); say("Saved the scan settings.");
     }) }, "Save scan settings"),

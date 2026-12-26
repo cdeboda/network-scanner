@@ -353,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
         path, query = unquote(url.path), {k: v[0] for k, v in parse_qs(url.query).items()}
         app = self.app
         if path == "/api/hello":
-            return self._send({"app": "ping-sweep", "folder": app.data_dir, "version": app.version})
+            return self._send({"app": "network-scanner", "folder": app.data_dir, "version": app.version})
         if app.closed and path.startswith("/api/"):
             raise StoreError(app.closed)
         if path == "/api/state":
@@ -432,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self):
         size = int(self.headers.get("Content-Length") or 0)
         # Browsers do not let another website add this header, so it proves the page is ours.
-        if self.headers.get("X-Ping-Sweep") != "1" or size > 100_000_000:
+        if self.headers.get("X-Network-Scanner") != "1" or size > 100_000_000:
             self.close_connection = True
             return self._send({"error": "Not allowed."}, status=403)
         raw = self.rfile.read(size)

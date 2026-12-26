@@ -4,7 +4,7 @@ For what the app does and how to use it, see [README.md](README.md). For what ch
 
 | Path | What it is |
 | --- | --- |
-| `app/pingsweep` | The scanner and its local web server, in standard Python |
+| `app/core` | The scanner and its local web server, in standard Python |
 | `app/web` | The page, in plain JavaScript |
 | `app/defaults` | Default settings, built-in device rules and the manufacturer list |
 | `app/lib` | openpyxl, the only bundled library |

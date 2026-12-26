@@ -32,14 +32,14 @@ def already_running(port):
     try:
         with opener.open("http://127.0.0.1:%d/api/hello" % port, timeout=2) as reply:
             hello = json.load(reply)
-        return hello.get("app") == "ping-sweep" and \
+        return hello.get("app") == "network-scanner" and \
             os.path.normcase(hello.get("folder", "")) == os.path.normcase(DATA)
     except (OSError, ValueError, AttributeError):
         return False
 
 
 def main():
-    from pingsweep.server import App, Handler, Server
+    from core.server import App, Handler, Server
     with open(os.path.join(APP, "VERSION.txt"), encoding="utf-8") as handle:
         version = handle.readline().strip()  # the build date is on the next line
     show = "--no-browser" not in sys.argv

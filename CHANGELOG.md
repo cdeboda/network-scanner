@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.1 - 2026-12-25
+- The Save buttons in Settings are gray until you change something in that section, and again after you save.
+- The Settings window is taller, so Scan settings fits without scrolling. On a smaller screen, its Save button stays at the bottom of the window.
+- Tidied the inside of the app folder: the app's own code moved from `app/pingsweep` to `app/core`. The app looks and works the same.
+- Quit Network Scanner before you update, and refresh any browser tab still open from the old version. The names the app uses internally changed from Ping Sweep to Network Scanner.
+- If you extract this update over an existing copy, the old `app/pingsweep` folder stays behind. It is unused and safe to delete.
+
 ## 1.14.0 - 2026-12-25
 - Filter a scan from its column headings: Manufacturer, Model, Device type, Static or DHCP, Since last scan, Web page and Open ports. You can pick several choices at once.
 - Devices has the same filter in its Device column, for manufacturer, model and device type.

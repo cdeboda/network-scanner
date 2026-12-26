@@ -94,7 +94,7 @@ def ping(ip, timeout_ms):
         handle = _ip.IcmpCreateFile()
         if handle and handle != wt.HANDLE(-1).value:
             try:
-                data = b"PingSweep-0123456789abcdefghijkl"
+                data = b"NetworkScanner-0123456789abcdefg"
                 size = ctypes.sizeof(_Reply) + len(data) + 72
                 buf = ctypes.create_string_buffer(size)
                 got = _icmp(handle, _dword(ip), data, len(data), None, buf, size, timeout_ms)
