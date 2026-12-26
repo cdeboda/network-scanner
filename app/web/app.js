@@ -1082,7 +1082,7 @@ function openSettings() {
   editing = S.settings.activeProfile;
   Object.values(SECTIONS).forEach(draw => draw());
   openSection(section);
-  $("#settings").showModal();
+  $("#settings").showModal(); showSettingsHeight();
 }
 const closeSettings = tryDo(async () => {
   const names = unsaved();
@@ -1095,6 +1095,34 @@ const closeSettings = tryDo(async () => {
   if (tab !== "scan") openTab(tab);  // show what the new settings changed
 });
 $("#open-settings").onclick = openSettings;
+
+// The Settings window's bottom edge changes its height. The window is centered, so it grows by twice the distance dragged.
+const LOWEST = 440;  // the whole menu shows
+const settingsHeight = () => $("#settings").getBoundingClientRect().height / scale();
+function setSettingsHeight(height) {  // 0 is the normal height
+  S.settings.settingsHeight = height && Math.round(Math.max(LOWEST, Math.min(height, innerHeight * .94 / scale())));
+  showSettingsHeight();
+}
+function showSettingsHeight() {
+  const height = S.settings.settingsHeight;
+  if (height) $("#settings").style.setProperty("--tall", height + "px"); else $("#settings").style.removeProperty("--tall");
+  $("#settings-grip").setAttribute("aria-valuenow", Math.round(settingsHeight()));
+}
+const saveSettingsHeight = tryDo(async () => { await api("/api/settings", { settingsHeight: S.settings.settingsHeight }); });
+$("#settings-grip").onpointerdown = e => {
+  if (e.button !== 0) return;
+  const grip = e.currentTarget, from = e.clientY, start = settingsHeight();
+  let moved = false;
+  grip.setPointerCapture(e.pointerId); grip.classList.add("on");
+  grip.onpointermove = e => { if (moved || Math.abs(e.clientY - from) > 2) { moved = true; setSettingsHeight(start + 2 * (e.clientY - from) / scale()); } };
+  grip.onlostpointercapture = () => { grip.onpointermove = grip.onlostpointercapture = null; grip.classList.remove("on"); if (moved) saveSettingsHeight(); };
+};
+$("#settings-grip").ondblclick = () => { setSettingsHeight(0); saveSettingsHeight(); };
+$("#settings-grip").onkeydown = e => {
+  const step = { ArrowUp: -20, ArrowDown: 20 }[e.key];
+  if (step) { e.preventDefault(); setSettingsHeight(settingsHeight() + step); }
+};
+$("#settings-grip").onkeyup = e => { if (["ArrowUp", "ArrowDown"].includes(e.key)) saveSettingsHeight(); };
 $("#version").onclick = () => goSettings("about");
 $("#add-range").onclick = () => {  // straight to this location's first empty range box
   const { name, static: known } = buildingOf();

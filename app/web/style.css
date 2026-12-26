@@ -128,17 +128,20 @@ tr.click { cursor: pointer; }
 .preview { margin: 14px 0; } .preview ul { max-height: calc(18vh / var(--scale, 1)); overflow: auto; }
 a.button { display: inline-block; background: var(--accent); color: var(--accent-text); border-radius: 6px; padding: 7px 13px; font-weight: 600; text-decoration: none; }
 .icon { padding: 5px 7px; line-height: 0; }
-#settings { width: min(1120px, calc(96vw / var(--scale, 1))); height: min(1000px, calc(94vh / var(--scale, 1))); max-width: none; max-height: none; padding: 0; overflow: hidden; }
+#settings { width: min(1120px, calc(96vw / var(--scale, 1))); height: min(var(--tall, 880px), calc(94vh / var(--scale, 1))); max-width: none; max-height: none; padding: 0; overflow: hidden; }
 #settings[open] { display: grid; grid-template: auto minmax(0, 1fr) / 226px minmax(0, 1fr); }
 .settings-top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--line); }
 .settings-top h2 { margin: 0; }
-#settings-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
+#settings-nav { overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
 #settings-nav button { border-color: transparent; background: none; text-align: left; }
 #settings-nav hr { width: calc(100% - 26px); margin: 6px 13px; border: 0; border-top: 1px solid var(--line); }
 #settings-nav button:hover { background: var(--row); }
 #settings-nav button[aria-current=true] { background: var(--soft); font-weight: 600; }
 #settings-nav button.unsaved::after { content: " \2022 unsaved"; color: var(--warn); font-weight: 400; font-size: 13px; }
 #settings-body { overflow: auto; padding: 18px 20px; }
+#settings-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; z-index: 3; cursor: ns-resize; touch-action: none; }
+#settings-grip::after { content: ""; position: absolute; left: calc(50% - 24px); width: 48px; bottom: 3px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .45; }
+#settings-grip:is(:hover, :focus-visible, .on)::after { background: var(--accent); opacity: 1; }
 .choices { display: grid; gap: 10px; margin: 10px 0 24px; justify-items: start; }
 :root.narrow {
   #settings[open] { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }

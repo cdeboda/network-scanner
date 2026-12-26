@@ -127,6 +127,8 @@ class Store:
                     value = {str(table)[:20]: [str(k)[:20] for k in dict.fromkeys(map(str, columns[:40]))]
                              for table, columns in list(value.items())[:10] if isinstance(columns, list)} \
                         if isinstance(value, dict) else {}
+                elif key == "settingsHeight":  # 0 is the normal height
+                    value = max(440, min(4000, int(value))) if isinstance(value, (int, float)) and value > 0 else 0
                 settings[key] = value
             write_json(os.path.join(self.data, "settings.json"), settings)
             return settings

@@ -88,6 +88,8 @@ Open Settings with the cog at the top right. Each section has its own Save butto
 - **Backup:** "Back up now" saves everything in the data folder as one zip file in the backups folder, and lists the backups you have. "Restore" goes back to one, after backing up your current data. "Restore from a file" is for a backup from somewhere else, such as another computer. Download important backups to another drive.
 - **About:** The version and what is new in it, where your files are, this readme and the full changelog. The version number beside the app's name opens it too.
 
+Drag the bottom edge of the Settings window to make it taller or shorter, or double-click the edge for the normal height. The height is remembered.
+
 Drag a column edge to resize it, or double-click the edge to fit its contents. Drag a column heading sideways to move the column, or select it and press Shift with the left or right arrow key. Both are remembered. "Reset columns" puts the order and the widths back.
 
 ## Folders

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.0 - 2026-12-25
+- Drag the bottom edge of the Settings window to change its height. The app remembers it, and a double-click brings back the normal height.
+- The normal height of the Settings window is back to what it was before 1.15.1.
+
 ## 1.15.1 - 2026-12-25
 - The Settings window is taller, so Profiles fits without scrolling when a profile has one location.
 - The Save buttons in Settings, and Delete profile, stay at the bottom of the window while you scroll. Save device types moved there from the top.

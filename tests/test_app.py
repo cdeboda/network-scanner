@@ -548,6 +548,8 @@ class Web(unittest.TestCase):
         self.assertEqual(json.loads(self.call("/api/settings", {"typeNames": {"printer": "  My  printer ", "x": " "}})[1])["typeNames"], {"printer": "My printer"}); self.call("/api/settings", {"typeNames": {}})
         got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
         self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})
+        for sent, kept in ((700.6, 700), (5, 440), (99999, 4000), (0, 0), ("tall", 0), (None, 0)):
+            self.assertEqual(json.loads(self.call("/api/settings", {"settingsHeight": sent})[1])["settingsHeight"], kept)
         got = json.loads(self.call("/api/settings", {"columnOrder": {"hosts": ["mac", "ip", "mac", 5], "y": 3}})[1]); self.assertEqual(got["columnOrder"], {"hosts": ["mac", "ip", "5"]})
         self.assertIs(json.loads(self.call("/api/settings", {"hideRandom": 1})[1])["hideRandom"], True); self.call("/api/settings", {"hideRandom": False})
         self.assertEqual(json.loads(self.call("/api/settings", {"columnOrder": None})[1])["columnOrder"], {})
