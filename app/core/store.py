@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import threading
+import time
 import zipfile
 
 from .netutil import RangeError, norm_mac, parse_ranges
@@ -45,7 +46,33 @@ def write_json(path, value):
     temp = path + ".tmp"
     with open(temp, "w", encoding="utf-8") as handle:
         json.dump(value, handle, indent=2, ensure_ascii=False)
-    os.replace(temp, path)
+    for wait in (0.1, 0.3, 0.6, 1, 1.5, 2, 0):  # OneDrive or a virus scanner can hold a file for a moment
+        try:
+            return os.replace(temp, path)
+        except PermissionError:
+            if not wait:
+                os.remove(temp)
+                raise
+            time.sleep(wait)
+
+
+def set_aside(path, kind):
+    """Rename a damaged file, so the app can start without it and the user still has it. True when it did.
+
+    kind is what the file must hold. A file that only can't be opened right now is not damaged, and raises OSError.
+    """
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            content = json.load(handle)
+        inside = content if isinstance(content, list) else ()
+        if isinstance(content, kind) and all(isinstance(item, dict) for item in inside):
+            return False
+    except FileNotFoundError:
+        return False
+    except ValueError:
+        pass
+    os.replace(path, path + ".damaged")
+    return True
 
 
 class Store:
@@ -59,6 +86,8 @@ class Store:
         if not any(name.endswith(".json") for name in os.listdir(self.profiles_dir)):
             for name in os.listdir(os.path.join(defaults, "profiles")):
                 shutil.copyfile(os.path.join(defaults, "profiles", name), os.path.join(self.profiles_dir, name))
+        self.damaged = [text for name, kind, text in (("settings.json", dict, "settings"), ("vendor_corrections.json", list, "manufacturer corrections"),
+                                                      ("global_rules.json", list, "global rules")) if set_aside(os.path.join(data, name), kind)]
         for name in ("settings.json", "vendor_corrections.json"):
             if not os.path.exists(os.path.join(data, name)):
                 shutil.copyfile(os.path.join(defaults, name), os.path.join(data, name))

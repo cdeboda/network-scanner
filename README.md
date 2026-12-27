@@ -40,7 +40,7 @@ Click a device for everything the scan learned about it. There you can give it a
 
 To copy an IP or MAC address from Scan or Devices, point at it and choose the copy icon.
 
-"Since last scan" says New, "Was at" an earlier address, Different device, or No change. "Same IP" means something answered at the same address, but a MAC address was missing, so the app can't tell if it is the same device.
+"Since last scan" says New when a device was not in the last scan of that range, or Never seen before when no scan in this profile has found it until now. It can also say "Was at" an earlier address, Different device, or No change. "Same IP" means something answered at the same address, but a MAC address was missing, so the app can't tell if it is the same device.
 
 Columns with nothing in them are hidden. Tick one under Columns to keep it.
 
@@ -56,7 +56,7 @@ Phones and tablets often use a made-up MAC address and change it, so one can be 
 
 "Export" saves every device in the profile, with your names, notes and dates, as an Excel or CSV file. It leaves out randomized MACs only while they are hidden.
 
-Names and notes follow a device by its MAC address, even when its IP changes. When the MAC cannot be read (another network), they stay with the IP address. Some phones and laptops change their MAC, and then appear as a new device.
+Names and notes follow a device by its MAC address, even when its IP changes. When the MAC cannot be read (another network), they stay with the IP address. Some phones and laptops change their MAC, and then appear as a new device. If one has the same name as an earlier device with a made-up MAC, and the two were never seen at the same time, the app says it is "Probably the same as" that device. This is only a guess, and nothing is merged. Names that many devices share, such as "iPhone", are not used.
 
 ## Finding a free IP address
 

@@ -7,11 +7,15 @@ import os
 import re
 import threading
 
-from .netutil import norm_mac
+from .netutil import contains, ip_int, is_local_mac, norm_mac
 from .rules import FIELDS
-from .store import StoreError, read_json, write_json
+from .store import StoreError, read_json, set_aside, write_json
 
 KEEP = tuple(f for f in FIELDS if f != "vendor") + ("ports", "pjlink", "web", "range", "asked")
+
+# Names that a router makes up from the address, or that many devices share.
+NO_NAME = re.compile(r"\d{1,3}[-_.]\d{1,3}[-_.]\d{1,3}|^(dhcp|host|client|ip|device|unknown|localhost|android|iphone|ipad|"
+                     r"macbook|macbook[-_ ]?(air|pro)|imac|watch|galaxy|pixel)?[-_ ]?\d*$")
 
 
 def device_id(mac, ip, profile):
@@ -23,13 +27,11 @@ class Devices:
     def __init__(self, path, old_scans):
         """old_scans yields saved scans, oldest first. Used once, to fill a new file."""
         self.path, self.lock, self.stamp = path, threading.RLock(), 0
-        try:
-            self.table = read_json(path)
-            if self.table is not None and not all(isinstance(d, dict) for d in self.table.values()):
-                raise StoreError("unreadable")
-        except (StoreError, AttributeError):
-            os.replace(path, path + ".damaged")  # keep it for the user, and start again
-            self.table = None
+        self.damaged = set_aside(path, dict)
+        self.table = read_json(path)
+        if self.table is not None and not all(isinstance(d, dict) for d in self.table.values()):
+            os.replace(path, path + ".damaged")
+            self.table, self.damaged = None, True
         if self.table is None:
             self.table = {}
             for record in old_scans:
@@ -56,7 +58,11 @@ class Devices:
                     entry["mac"] = host["mac"]
                     entry["info"] = {k: host[k] for k in KEEP if host.get(k)}
             if seen["last"] == max([when] + [h.get("checked") or "" for h in hosts]):
-                seen["ips"] = [h["ip"] for h in hosts]
+                answered = {h["ip"] for h in hosts}
+                # A device can have several addresses. Those that were not contacted this time still count.
+                contacted = record.get("ranges") or () if record.get("state") == "done" else ()
+                others = {ip for ip in seen.get("ips", ()) if not contains(contacted, ip_int(ip))} if answered & set(seen.get("ips", ())) else set()
+                seen["ips"] = sorted(answered | others, key=ip_int)
 
     def add(self, record):
         with self.lock:
@@ -72,6 +78,33 @@ class Devices:
             host.update(myName=entry.get("name", ""), note=entry.get("note", ""),
                         firstSeen=seen.get("first", ""), lastSeen=seen.get("last", ""))
         return host
+
+    def likely_same(self, profile):
+        """{device id: the device it probably was before, or is now}, for phones that change a made-up MAC address.
+
+        Only a guess: both MACs are made up, both have the same name, and one was last seen before the other first was.
+        A name that two devices had at the same time says nothing, so it is not used.
+        """
+        named = {}
+        for device in self.known(profile):
+            for name in {(device.get("hostname") or "").split(".")[0].strip().lower(), (device.get("announced") or "").strip().lower()}:
+                if name and not NO_NAME.search(name):
+                    named.setdefault(name, []).append(device)
+        found = {}
+        for group in named.values():
+            group.sort(key=lambda d: (d["firstSeen"], d["lastSeen"]))
+            pairs = list(zip(group, group[1:]))
+            if any(new["firstSeen"] <= old["lastSeen"] for old, new in pairs):
+                continue
+            for old, new in pairs:
+                if is_local_mac(old["mac"]) and is_local_mac(new["mac"]) and \
+                        not any(old.get(k) and new.get(k) and old[k] != new[k] for k in ("model", "maker")):
+                    for one, other, newer in ((new, old, False), (old, new, True)):
+                        # A device in the middle was one thing before and is another now. What it was matters more.
+                        if not newer or one["id"] not in found:
+                            found[one["id"]] = {"name": other["myName"] or other.get("announced") or other.get("hostname"), "ip": other["ip"],
+                                                "mac": other["mac"], "newer": newer, "when": other["firstSeen"] if newer else other["lastSeen"]}
+        return found
 
     def last_seen(self, mac, ip, profile):
         """When a listed device last answered in this profile, or ''."""

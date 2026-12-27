@@ -245,6 +245,10 @@ class Compare(unittest.TestCase):
         p = compare.with_previous(rec([host("1.1.1.1", "00-00-01-00-00-01"), host("1.1.1.9", "00-00-01-00-00-02"), host("1.1.1.4")], rng="1.1.1.0/24"), old)
         self.assertEqual(p["changes"], {"1.1.1.9": "Was at 1.1.1.2", "1.1.1.4": "New"}); self.assertEqual([h["ip"] for h in p["gone"]], ["1.1.1.3"]); self.assertEqual(p["same"], {"1.1.1.1": "No change"})
         p = compare.with_previous(rec([host("1.1.1.1"), host("1.1.1.3"), host("1.1.1.2", "00-00-01-00-00-07")], rng="1.1.1.0/24"), old); self.assertEqual((p["same"], p["changes"]), ({"1.1.1.1": "Same IP", "1.1.1.3": "Same IP"}, {"1.1.1.2": "Different device"}))
+    def test_never_seen(self):
+        old, t = rec([host("1.1.1.2", "00-00-01-00-00-02")], id="a"), "2026-12-21T10:00:00"
+        r = rec([host("1.1.1.4", firstSeen=t), host("1.1.1.5", firstSeen="2026-12-01T10:00:00"), host("1.1.1.2", "00-00-01-00-00-07", firstSeen=t), host("1.1.1.6", firstSeen="2026-12-22T09:00:00", checked="2026-12-22T09:00:00"), host("1.1.1.7", firstSeen="2026-12-23T09:00:00")], rng="1.1.1.0/24")
+        self.assertEqual(compare.with_previous(r, old)["changes"], {"1.1.1.4": "Never seen before", "1.1.1.5": "New", "1.1.1.2": "Different device, never seen before", "1.1.1.6": "Never seen before", "1.1.1.7": "New"})
     def test_formula_safe(self):
         r = rec([host("1.1.1.1", title="=cmd|' /C calc'!A0", hostname="a\x07b")])
         cell = [c for c in load_workbook(io.BytesIO(export.scan_xlsx(r)))["Devices"][2] if c.value and "cmd" in str(c.value)][0]
@@ -285,6 +289,50 @@ class Known(unittest.TestCase):
             with self.assertRaises(StoreError): d.edit(bad, "a", "")
         d.forget(key); self.assertEqual(d.known("b"), [])
         open(path, "w").write("{broken"); self.assertEqual(devices.Devices(path, iter(old)).last_seen(self.M, "", "a"), "2026-12-05T10:00:00"); self.assertTrue(os.path.exists(path + ".damaged"))
+
+    def test_several_addresses(self):
+        """Checking one address keeps the device's others. A full scan, or a move, does not."""
+        d = devices.Devices(os.path.join(tempfile.mkdtemp(), "devices.json"), iter(())); ips = lambda: d.known("a")[0]["ips"]
+        see = lambda day, rng, *found, **k: d.add(rec([host(ip, self.M) for ip in found], rng=rng, started="2026-12-%02dT10:00:00" % day, profileKey="a", **k))
+        see(1, "10.0.0.0/24", "10.0.0.2", "10.0.0.10"); see(2, "10.0.0.10", "10.0.0.10"); self.assertEqual(ips(), ["10.0.0.2", "10.0.0.10"])
+        see(3, "10.0.0.0/24", "10.0.0.10", state="cancelled"); self.assertEqual(ips(), ["10.0.0.2", "10.0.0.10"]); see(4, "10.0.0.0/24", "10.0.0.10"); self.assertEqual(ips(), ["10.0.0.10"])
+        see(5, "10.0.0.99", "10.0.0.99"); self.assertEqual(ips(), ["10.0.0.99"])
+    def test_likely_same(self):
+        d = devices.Devices(os.path.join(tempfile.mkdtemp(), "devices.json"), iter(())); mac = lambda i: "DA-00-00-00-00-%02X" % i
+        def see(day, *found): d.add(rec([host("10.0.0.%d" % i, m, hostname=name, **k) for i, m, name, k in found], started="2026-12-%02dT10:00:00" % day, profileKey="a"))
+        see(1, (1, mac(1), "Pats-Phone.local", {}), (2, mac(2), "tablet-x", {}), (3, mac(3), "iPhone", {}), (4, "00-05-A6-00-00-04", "amp", {}), (5, mac(5), "10-0-0-5.lan", {}), (6, mac(6), "sam", {"model": "A"}))
+        see(2, (11, mac(11), "pats-phone", {}), (2, mac(2), "tablet-x", {}), (12, mac(12), "tablet-x", {}), (13, mac(13), "iPhone", {}), (14, "00-05-A6-00-00-14", "amp", {}), (15, mac(15), "10-0-0-5.lan", {}), (16, mac(16), "sam", {"model": "B"}))
+        see(3, (21, mac(21), "Pats-Phone", {})); got = d.likely_same("a")
+        self.assertEqual({k[-2:]: (v["mac"][-2:], v["newer"], v["when"][8:10]) for k, v in got.items()}, {"01": ("0B", True, "02"), "0B": ("01", False, "01"), "15": ("0B", False, "02")}); self.assertEqual(d.likely_same("b"), {})
+
+class Damage(unittest.TestCase):
+    def setUp(self): self.data = os.path.join(tempfile.mkdtemp(), "data"); os.mkdir(self.data); self.app = App(APP, self.data, "t")
+    def test_damaged_files(self):
+        for name, text in (("settings.json", ""), ("vendor_corrections.json", "{}"), ("global_rules.json", "[1]"), ("devices.json", "\0")):
+            with open(os.path.join(self.data, name), "w") as f: f.write(text)
+        s = App(APP, self.data, "t").state(); self.assertEqual(s["damaged"], ["settings", "manufacturer corrections", "global rules", "device names and notes"]); self.assertEqual(s["settings"]["activeProfile"], "general")
+        self.assertEqual(open(os.path.join(self.data, "vendor_corrections.json.damaged")).read(), "{}"); self.assertEqual(App(APP, self.data, "t").state()["damaged"], [])
+    def finish(self, fails):
+        real, left = os.replace, [fails]
+        def busy(a, b):
+            if left[0]: left[0] -= 1; raise PermissionError(13, "in use", b)
+            return real(a, b)
+        s = mock.Mock(hosts={"x": 1}, state="done", notes=[], saved=False, record=lambda: rec([host("10.0.0.5")], id="20261201-000000-001", profileKey="general"))
+        with mock.patch("core.store.os.replace", busy), mock.patch("core.store.time.sleep"): self.app.finish(s)
+        return s
+    def test_busy_file(self):
+        s = self.finish(6); self.assertEqual((s.saved, s.notes, len(self.app.store.scans())), (True, [], 1)); self.assertRegex(self.finish(99).notes[0], "could not be saved.* OneDrive"); self.assertFalse([x for _, _, f in os.walk(self.data) for x in f if x.endswith(".tmp")])
+        h = Handler.__new__(Handler); h._allowed = lambda: True; h._send = mock.Mock(); h._guard(mock.Mock(side_effect=PermissionError(13, "in use", "/secret"))); self.assertEqual((h._send.call_args[1]["status"], "secret" in str(h._send.call_args)), (400, False))
+    def test_delete_during_check(self):
+        self.finish(0); self.app.refreshing = True; self.assertRaises(StoreError, self.app.delete_scan, "20261201-000000-001"); self.app.refreshing = False; self.app.delete_scan("20261201-000000-001"); self.assertEqual(self.app.store.scans(), [])
+
+class Installer(unittest.TestCase):
+    def test_removes_read_only_folders(self):
+        """A copy of folders that OneDrive marks read-only can still be deleted."""
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools")); import install
+        with install.temporary() as folder:
+            deep = folder / "data" / "scans"; deep.mkdir(parents=True); (deep / "a.json").write_text("{}"); os.chmod(deep / "a.json", 0o400); os.chmod(deep, 0o500); os.chmod(folder / "data", 0o500)
+        self.assertFalse(folder.exists())
 
 class ArpFirst(unittest.TestCase):
     def test_recheck(self):

@@ -24,6 +24,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
 
+IN_USE = "A file in the data folder is being used by another program, such as OneDrive, so this was not saved. Try again in a moment."
 CHECK_LIMIT = 256  # addresses that Check now contacts at a time
 
 
@@ -94,7 +95,10 @@ class App:
             live.filed.wait(10)  # it is being saved right now
         record = live.record() if live and live.id == scan_id and not live.saved else self.store.scan(scan_id)
         identify = self.identifier(record.get("profileKey", ""))
+        likely = self.devices.likely_same(record.get("profileKey", ""))
         record["hosts"] = [identify(dict(h)) for h in record["hosts"]]
+        for host in record["hosts"]:
+            host["likely"] = likely.get(host["id"])
         return record
 
     # --- scanning ---------------------------------------------------------------
@@ -181,7 +185,7 @@ class App:
             if host:
                 host.update(range=old["range"], checked=now)
                 record["hosts"][place] = host
-                self.devices.add(dict(record, started=now, hosts=[host]))
+                self.devices.add(dict(record, started=now, hosts=[host], state="done", ranges=scan.ranges))
             else:
                 old["silent"] = now
             self.store.save_scan(record)
@@ -195,6 +199,12 @@ class App:
                 raise StoreError("Wait for the device check to finish first.")
             self.store.set_remark(scan_id, text)
 
+    def delete_scan(self, scan_id):
+        with self.lock:
+            if self.refreshing:  # it saves the scan when it ends, which would bring it back
+                raise StoreError("Wait for the device check to finish first.")
+            self.store.delete_scan(scan_id)
+
     def finish(self, scan):
         scan.thread.join()
         try:
@@ -204,7 +214,9 @@ class App:
                 scan.saved = True
                 self.devices.add(record)
         except OSError as error:
-            scan.notes.append("This scan could not be saved in the data folder: %s" % error)
+            scan.notes.append(("This scan is saved, but the list of devices could not be updated: %s" if scan.saved else
+                               "This scan could not be saved in the data folder: %s")
+                              % ("another program, such as OneDrive, is using a file there" if isinstance(error, PermissionError) else error))
         finally:
             scan.filed.set()
 
@@ -260,8 +272,8 @@ class App:
         return result
 
     def known_devices(self, profile_key):
-        identify = self.identifier(profile_key)
-        return [identify(d) for d in self.devices.known(profile_key)]
+        identify, likely = self.identifier(profile_key), self.devices.likely_same(profile_key)
+        return [dict(identify(d), likely=likely.get(d["id"])) for d in self.devices.known(profile_key)]
 
     # --- free addresses -----------------------------------------------------------------
     def history(self, profile_key):
@@ -342,7 +354,8 @@ class App:
         return {**self.here(), "version": self.version, "settings": self.store.settings(), "scanDefaults": self.store.scan_defaults(), "profiles": self.store.profiles(),
                 "corrections": self.store.corrections(), "globalRules": self.store.global_rules(), "builtInRules": self.classifier.listing(), "vendors": self.vendors.info(),
                 "workbook": self.book_info(), "scans": self.store.scans(),
-                "live": live.id if live and live.state == "running" else "", "dataFolder": self.data_dir}
+                "live": live.id if live and live.state == "running" else "", "dataFolder": self.data_dir,
+                "damaged": self.store.damaged + ["device names and notes"] * self.devices.damaged}
 
     def here(self):
         """This computer's networks, and the location each profile has for them."""
@@ -411,6 +424,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send({"error": str(error)}, status=400)
         except (BrokenPipeError, ConnectionError, TimeoutError):
             self.close_connection = True
+        except PermissionError:
+            self._send({"error": IN_USE}, status=400)
         except Exception as error:
             traceback.print_exc(file=sys.stderr)
             self._send({"error": "Something went wrong: %s: %s" % (type(error).__name__, error)}, status=500)
@@ -560,7 +575,7 @@ class Handler(BaseHTTPRequestHandler):
                 app.live.stop.set()
             return self._send({"ok": True})
         if path == "/api/scan/delete":
-            app.store.delete_scan(body.get("id"))
+            app.delete_scan(body.get("id"))
             return self._send({"scans": app.store.scans()})
         if path == "/api/free/check":
             return self._send(app.check_now(body))

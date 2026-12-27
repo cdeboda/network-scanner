@@ -515,6 +515,8 @@ const COLUMNS = [
   ["banner", "Service greeting", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
 ];
 const hidden = () => new Set(S.settings.hiddenColumns || COLUMNS.filter(c => !c[2]).map(c => c[0]));
+// A phone that changes its made-up MAC address looks like a new device. This is the one it probably was, or is now.
+const likelyText = h => h.likely && `${h.likely.name} (${h.likely.ip}), ${h.likely.newer ? "first" : "last"} seen ${when(h.likely.when)}`;
 const changeOf = h => scan.previous?.changes[h.ip] || "";
 // A column with nothing in it stays out of the way, unless the user asked for it.
 const forced = () => new Set(S.settings.shownColumns || []);
@@ -537,7 +539,7 @@ const TYPE = { key: "type", label: "Device type", of: h => [h.type || "Unknown"]
 const FILTERS = {
   hosts: [MADE_BY, MODEL, TYPE,
     { key: "range", label: "Static or DHCP", of: h => [h.range || "Neither"] },
-    { key: "change", label: "Since last scan", of: h => [sinceLast(h).replace(/^Was at .*/, "IP changed") || "Not compared"] },
+    { key: "change", label: "Since last scan", of: h => (sinceLast(h).replace(/^Was at .*/, "IP changed") || "Not compared").split(", ").map(t => t[0].toUpperCase() + t.slice(1)) },
     { key: "web", label: "Web page", of: h => [h.web ? "Has a web page" : "No web page"] },
     { key: "portNames", label: "Open ports", of: h => h.portNames ? h.portNames.split(", ") : ["None"] }],
   devices: [MADE_BY, MODEL, TYPE].map(f => ({ ...f, column: "device" }))  // these share one column there
@@ -729,6 +731,7 @@ function showDevice(h, naming = false) {
   name.oninput();
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && h.hostname + (h.nameSource ? ` (${h.nameSource})` : "")],
     ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
+    ["Probably the same as", h.likely && el("span", {}, likelyText(h), el("div", { class: "muted" }, "Same name, a made-up MAC address on both, and never seen at the same time. This is a guess."))],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
     ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
     ["Asked for its model", h.asked], ["Found by", h.foundBy], ["Response", h.rtt == null ? "" : `${h.rtt} ms, TTL ${h.ttl}`], ["Problem", h.problem],
@@ -906,7 +909,7 @@ function drawDevices() {
   const cells = d => ({
     myName: el("td", { class: "long" }, el("button", { class: d.myName ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d, !d.myName) }, d.myName || "Add a name")),
     ip: el("td", { class: "num" }, lines(...d.ips.map(ip => copyable(ip)))), mac: el("td", { class: "num" }, copyable(d.mac) || "Not available"),
-    device: el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor)),
+    device: el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor, d.likely && `Probably the same as ${likelyText(d)}`)),
     lastSeen: el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), firstSeen: el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
     note: el("td", { class: "long" }, d.note)
   });
@@ -1718,6 +1721,7 @@ tryDo(async () => {
     const restored = sessionStorage.getItem("restored");
     if (restored) { sessionStorage.removeItem("restored"); say(`Restored the backup from ${restored}.`); }
   } catch { }
+  if (S.damaged.length) say(`The file with your ${S.damaged.join(" and ")} was damaged, so the app started without it. The damaged file is still in the data folder, with ".damaged" after its name. To get the information back, restore a backup under Settings, Backup.`, "error");
   if (S.live) follow(S.live);
   else if (S.scans[0]) await openScan(S.scans[0].id);
 })();

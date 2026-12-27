@@ -13,6 +13,8 @@ For what the app does and how to use it, see [README.md](README.md). For what ch
 | `Setup.bat`, `tools/setup-windows.ps1` | Get the `python` folder after a source download. Not in the zips |
 | `tools/python-package.json` | The Python version, its SHA-256 and the parts left out, for both `build.py` and `Setup.bat` |
 | `tools/check_release.py` | Checks the zips before a release and writes its notes |
+| `tools/browser_check.py` | Opens the screens you name in a hidden browser, on a copy of a data folder |
+| `tools/install.py` | Tries a release on a copy of the data, then backs up the data and installs it |
 
 ```
 python3 -I tests/test_app.py
@@ -20,7 +22,7 @@ python3 build.py
 ```
 
 `build.py` puts the full and app-only zips in `out`.
-In `CHANGELOG.md`, start each entry for a new feature with `**New:**` and put it before the others. Leave fixes and changes unlabeled.
+In `CHANGELOG.md`, start each entry with `**New:**`, `**Changed:**` or `**Fixed:**`, in that order within a version. Something removed is a change.
 Before a build, put the version and date in `app/VERSION.txt` and rename "Unreleased" in `CHANGELOG.md` to match, such as `## 1.2.3 - 2026-01-31`.
 `build.py` stops if they differ. It needs Python 3 and nothing else.
 The `python` folder is not in the repository. `build.py` downloads the official [Windows Python package](https://www.nuget.org/packages/python),
@@ -28,6 +30,14 @@ checks it against the version and SHA-256 in `tools/python-package.json`, and le
 
 - `--last <full zip>`: the last release's full zip, so the app-only zip gets the readme and launcher only if they changed.
 - `--python <nupkg>`: use a package you downloaded yourself, if the download is blocked.
+
+To check screens, with Playwright installed in a virtual environment (`pip install playwright`):
+
+```
+python tools/browser_check.py --data <data folder> --tabs "Free IPs" --settings About --browser chrome
+```
+
+Without `--browser`, it needs Playwright's own browser (`playwright install chromium`). Start it with `--help` for the rest.
 
 ## Releasing
 
@@ -42,6 +52,15 @@ gh release create v<version> --verify-tag --title "Network Scanner <version>" --
 ```
 
 `check_release.py` stops if a zip holds anything but the app's files in Git and the Python package.
+
+To try the zips on a copy of the data before the release, and to install them after it:
+
+```
+python tools/install.py start-check --zip out/Network-Scanner-<version>-full.zip --install "<Network Scanner folder>"
+python tools/install.py install --zip out/Network-Scanner-<version>-full.zip --install "<Network Scanner folder>"
+```
+
+`install` stops if the app is open, backs up the data, compares every file and puts the old version back if anything fails.
 Then delete the `next/<version>` branch, but only if everything in it is already in `main`.
 
 Scans, profiles, backups and Excel files are private and ignored by Git. Keep them out of the repository.
