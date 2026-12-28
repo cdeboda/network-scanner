@@ -136,11 +136,11 @@ def with_previous(record, before):
         if host["mac"] and past and past["mac"] == host["mac"]:
             same[host["ip"]] = "No change"
         elif host["mac"] and host["mac"] in old_mac:
-            changes[host["ip"]] = "Was at %s" % old_mac[host["mac"]]["ip"]
+            changes[host["ip"]] = "Previously at %s" % old_mac[host["mac"]]["ip"]
         elif not past:
-            changes[host["ip"]] = "Never seen before" if first(host) else "New"
+            changes[host["ip"]] = "New device" if first(host) else "Returned" if (host.get("firstSeen") or "~") < record["started"] else "Not in last scan"
         elif host["mac"] and past["mac"]:
-            changes[host["ip"]] = "Different device" + (", never seen before" if first(host) else "")
+            changes[host["ip"]] = ("New" if first(host) else "Different") + " device at this IP"
         else:  # a MAC is missing from one of the scans, so this may not be the same device
             same[host["ip"]] = "Same IP"
     gone = [h for h in before["hosts"]

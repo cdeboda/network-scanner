@@ -243,12 +243,12 @@ class Compare(unittest.TestCase):
     def test_previous(self):
         old = rec([host("1.1.1.1", "00-00-01-00-00-01"), host("1.1.1.2", "00-00-01-00-00-02"), host("1.1.1.3")], id="a")
         p = compare.with_previous(rec([host("1.1.1.1", "00-00-01-00-00-01"), host("1.1.1.9", "00-00-01-00-00-02"), host("1.1.1.4")], rng="1.1.1.0/24"), old)
-        self.assertEqual(p["changes"], {"1.1.1.9": "Was at 1.1.1.2", "1.1.1.4": "New"}); self.assertEqual([h["ip"] for h in p["gone"]], ["1.1.1.3"]); self.assertEqual(p["same"], {"1.1.1.1": "No change"})
-        p = compare.with_previous(rec([host("1.1.1.1"), host("1.1.1.3"), host("1.1.1.2", "00-00-01-00-00-07")], rng="1.1.1.0/24"), old); self.assertEqual((p["same"], p["changes"]), ({"1.1.1.1": "Same IP", "1.1.1.3": "Same IP"}, {"1.1.1.2": "Different device"}))
+        self.assertEqual(p["changes"], {"1.1.1.9": "Previously at 1.1.1.2", "1.1.1.4": "Not in last scan"}); self.assertEqual([h["ip"] for h in p["gone"]], ["1.1.1.3"]); self.assertEqual(p["same"], {"1.1.1.1": "No change"})
+        p = compare.with_previous(rec([host("1.1.1.1"), host("1.1.1.3"), host("1.1.1.2", "00-00-01-00-00-07")], rng="1.1.1.0/24"), old); self.assertEqual((p["same"], p["changes"]), ({"1.1.1.1": "Same IP", "1.1.1.3": "Same IP"}, {"1.1.1.2": "Different device at this IP"}))
     def test_never_seen(self):
         old, t = rec([host("1.1.1.2", "00-00-01-00-00-02")], id="a"), "2026-12-21T10:00:00"
         r = rec([host("1.1.1.4", firstSeen=t), host("1.1.1.5", firstSeen="2026-12-01T10:00:00"), host("1.1.1.2", "00-00-01-00-00-07", firstSeen=t), host("1.1.1.6", firstSeen="2026-12-22T09:00:00", checked="2026-12-22T09:00:00"), host("1.1.1.7", firstSeen="2026-12-23T09:00:00")], rng="1.1.1.0/24")
-        self.assertEqual(compare.with_previous(r, old)["changes"], {"1.1.1.4": "Never seen before", "1.1.1.5": "New", "1.1.1.2": "Different device, never seen before", "1.1.1.6": "Never seen before", "1.1.1.7": "New"})
+        self.assertEqual(compare.with_previous(r, old)["changes"], {"1.1.1.4": "New device", "1.1.1.5": "Returned", "1.1.1.2": "New device at this IP", "1.1.1.6": "New device", "1.1.1.7": "Not in last scan"})
     def test_formula_safe(self):
         r = rec([host("1.1.1.1", title="=cmd|' /C calc'!A0", hostname="a\x07b")])
         cell = [c for c in load_workbook(io.BytesIO(export.scan_xlsx(r)))["Devices"][2] if c.value and "cmd" in str(c.value)][0]
@@ -638,6 +638,7 @@ class Web(unittest.TestCase):
         for sent, kept in ((700.6, 700), (5, 480), (99999, 4000), (0, 0), ("tall", 0), (None, 0)):
             self.assertEqual(json.loads(self.call("/api/settings", {"settingsHeight": sent})[1])["settingsHeight"], kept)
         got = json.loads(self.call("/api/settings", {"columnOrder": {"hosts": ["mac", "ip", "mac", 5], "y": 3}})[1]); self.assertEqual(got["columnOrder"], {"hosts": ["mac", "ip", "5"]})
+        self.assertIs(json.loads(self.call("/api/settings", {"compactDevices": 1})[1])["compactDevices"], True); self.call("/api/settings", {"compactDevices": False})
         self.assertIs(json.loads(self.call("/api/settings", {"hideRandom": 1})[1])["hideRandom"], True); self.call("/api/settings", {"hideRandom": False})
         self.assertEqual(json.loads(self.call("/api/settings", {"columnOrder": None})[1])["columnOrder"], {})
     def test_store(self):

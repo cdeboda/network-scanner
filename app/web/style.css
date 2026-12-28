@@ -59,6 +59,12 @@ a { color: var(--accent); }
 .wide { flex-basis: 100%; margin: 0; }
 .check { display: flex; gap: 7px; align-items: center; }
 .hint.warn { color: var(--warn); }
+.controls.folded { padding: 10px 16px; align-items: center; } .controls.folded > * { display: none; }
+.controls.folded > #fold { display: block; flex: 1 1 0; min-width: 200px; } #fold[hidden] { display: none; }
+#fold > * { margin-right: 10px; } #fold-range { overflow-wrap: anywhere; } #unfold { padding: 0; }
+.controls.folded > .go { display: block; flex: 0 0 auto; width: auto; } .controls.folded #hint, .controls.folded #refold { display: none; }
+.controls.folded > .hints:has(#hint-warn:not(:empty)), .controls.folded > .place:has(#here button) { display: block; order: 1; } .controls.folded .location { display: none; }
+.go { display: flex; align-items: center; gap: 12px; }
 .segments { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .segments label { cursor: pointer; }
 .segments input { position: absolute; opacity: 0; }
@@ -72,7 +78,7 @@ a { color: var(--accent); }
 .line button { margin-left: auto; }
 progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; align-items: center; }
-.toolbar input[type=search] { width: 260px; }
+.toolbar input[type=search] { width: 260px; } .toolbar #devices-search { width: 320px; }
 .spacer { flex: 1; }
 .menu { position: relative; }
 .menu > summary { list-style: none; }
@@ -112,6 +118,7 @@ button.put { padding: 0; } button.put:hover { background: none; text-decoration:
 td:hover > .copyable .copy, td:hover > div > .copyable .copy, .copy:focus-visible { opacity: 1; } .copy:hover { background: none; color: var(--accent); }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .long { max-width: 260px; overflow-wrap: anywhere; }
+.compact td { padding-top: 5px; padding-bottom: 5px; } .compact .kind { margin-left: 10px; } .compact .cut { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12.5px; white-space: nowrap; background: var(--soft); }
 .good { background: var(--good-bg); color: var(--good); } .warn-tag { background: var(--warn-bg); color: var(--warn); }
 .bad { background: var(--bad-bg); color: var(--bad); } .info { background: var(--info-bg); color: var(--info); }

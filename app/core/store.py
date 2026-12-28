@@ -139,7 +139,7 @@ class Store:
                         raise StoreError("Enter whole numbers in the scan settings.")
                     if not low <= value <= high:
                         raise StoreError("%s must be between %d and %d." % (LABELS[key], low, high))
-                elif key in ("askDevices", "extraCheck", "hideRandom"):
+                elif key in ("askDevices", "extraCheck", "hideRandom", "compactDevices"):
                     value = bool(value)
                 elif key == "ports":
                     value = ", ".join(str(p) for p in self.parse_ports(value))

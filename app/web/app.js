@@ -235,8 +235,21 @@ function pickKind() {
   if (kind() !== "custom") $("#range").value = rangesHere()[kind()];  // Custom starts from the range on screen
   checkRange();
 }
+// Once results are showing, the form is one line until it is opened. It stays open while there is no range to scan.
+let unfolded = false;
+const RANGE_NAMES = { block: "All addresses", static: "Static addresses", dhcp: "DHCP addresses", custom: "Custom range" };
+function drawFold() {
+  const can = !!scan, folded = can && !unfolded && !!$("#range").value.trim();
+  $("#scan-form").classList.toggle("folded", folded);
+  $("#fold").hidden = !folded; $("#refold").hidden = !can || folded;
+  $("#fold-place").textContent = $("#building").selectedOptions[0]?.textContent || "";
+  $("#fold-range").textContent = `${RANGE_NAMES[kind()]}, ${$("#range").value.trim()}`;
+}
+$("#unfold").onclick = () => { unfolded = true; drawFold(); $("#building").focus(); };
+$("#refold").onclick = () => { unfolded = false; drawFold(); $(($("#fold").hidden ? "#range" : "#unfold")).focus(); };
 let checkTimer;
 function checkRange() {
+  drawFold();
   clearTimeout(checkTimer);
   checkTimer = setTimeout(async () => {
     const text = $("#range").value.trim();
@@ -256,7 +269,7 @@ function checkRange() {
 }
 $("#building").onchange = () => { matched = ""; pickBuilding(); };
 $$("input[name=kind]").forEach(i => i.onchange = pickKind);
-$("#range").oninput = () => { $("input[name=kind][value=custom]").checked = true; checkRange(); };
+$("#range").oninput = () => { unfolded = true; $("input[name=kind][value=custom]").checked = true; checkRange(); };
 async function useProfile(key) {
   S.settings = await api("/api/settings", { activeProfile: key });
   switched = null;
@@ -308,8 +321,8 @@ async function follow(id) {
   scan = { id, state: "running", hosts: new Map(), notes: [], meta: {}, previous: null };
   $("#start").disabled = true; $("#stop").disabled = false;
   $("#progress").hidden = $("#results").hidden = false; $("#start-here").hidden = true;
-  $("#gone").hidden = true; $("#search").value = ""; picked.hosts.clear();
-  let since = 0, misses = 0;
+  $("#search").value = ""; picked.hosts.clear(); showGone = unfolded = false; drawFold();
+  let since = 0, misses = 0, first = true;
   while (scan.id === id) {
     let r;
     try { r = await api("/api/live?since=" + since); misses = 0; }
@@ -325,7 +338,8 @@ async function follow(id) {
       : `${plural(r.found, "device")} found, details read for ${r.described}`;
     $("#bar").value = r.progress;
     document.title = `${Math.round(100 * r.progress)}% ${tabName}`;
-    if (r.hosts.length || r.removed.length || r.state !== "running") drawResults();
+    if (first || r.hosts.length || r.removed.length || r.state !== "running") drawResults();  // the first time, to clear the last scan
+    first = false;
     if (r.state !== "running") {
       if (r.state === "error") say("The scan ended early: " + r.error, "error");
       await new Promise(d => setTimeout(d, 300));  // let the app save it
@@ -347,7 +361,8 @@ async function openScan(id, quiet) {
   const r = await api("/api/scan/" + id);
   scan = { id, state: r.state, hosts: new Map(r.hosts.map(h => [h.ip, h])), notes: r.notes, meta: r, started: r.started, previous: r.previous };
   $("#results").hidden = false; $("#start-here").hidden = true;
-  if (!quiet) { $("#search").value = ""; picked.hosts.clear(); }
+  if (!quiet) { $("#search").value = ""; picked.hosts.clear(); showGone = unfolded = false; }
+  drawFold();
   drawResults();
 }
 
@@ -539,7 +554,7 @@ const TYPE = { key: "type", label: "Device type", of: h => [h.type || "Unknown"]
 const FILTERS = {
   hosts: [MADE_BY, MODEL, TYPE,
     { key: "range", label: "Static or DHCP", of: h => [h.range || "Neither"] },
-    { key: "change", label: "Since last scan", of: h => (sinceLast(h).replace(/^Was at .*/, "IP changed") || "Not compared").split(", ").map(t => t[0].toUpperCase() + t.slice(1)) },
+    { key: "change", label: "Since last scan", of: h => [sinceLast(h).replace(/^Previously at .*/, "Moved") || "Not compared"] },
     { key: "web", label: "Web page", of: h => [h.web ? "Has a web page" : "No web page"] },
     { key: "portNames", label: "Open ports", of: h => h.portNames ? h.portNames.split(", ") : ["None"] }],
   devices: [MADE_BY, MODEL, TYPE].map(f => ({ ...f, column: "device" }))  // these share one column there
@@ -631,6 +646,31 @@ function drawPicks(name, all, shown) {
   }), on.length ? el("span", { class: "muted", role: "status" }, `Showing ${shown.toLocaleString()} of ${plural(all.length, "device")}`) : null);
   placeFilter();
 }
+// The kinds of change since the last scan, with how many devices each has. One click shows only those devices.
+const CHANGES = ["New device", "New device at this IP", "Different device at this IP", "Moved", "Returned", "Not in last scan"];
+let showGone = false;  // the devices that did not answer are not in this scan, so they have a list of their own
+function drawChanges(hosts, gone) {
+  const counts = new Map(choicesFor(FILTERS.hosts.find(f => f.key === "change"), hosts)), on = picked.hosts.get("change");
+  const kinds = scan.previous && scan.state !== "running" ? CHANGES.filter(k => counts.has(pickKey(k))) : [];
+  const box = $("#changes"), at = box.contains(document.activeElement) ? document.activeElement.dataset.change : null;
+  const chip = (text, count, pressed, pick) => el("button", { type: "button", "data-change": text, "aria-pressed": String(pressed), onclick: () => { closeFilter(false); showGone = false; picked.hosts.delete("change"); pick(); drawResults(); } }, text, el("b", {}, count.toLocaleString()));
+  box.hidden = !kinds.length && !gone.length;
+  box.replaceChildren(...box.hidden ? [] : [chip("All", hosts.length, !showGone && !on, () => {}),
+    ...kinds.map(k => chip(k, counts.get(pickKey(k))[1], !showGone && !!on?.has(pickKey(k)), () => picked.hosts.set("change", new Set([pickKey(k)])))),
+    ...gone.length ? [chip("Didn't answer", gone.length, showGone, () => { showGone = true; })] : []]);
+  if (at) $$("button", box).find(b => b.dataset.change === at)?.focus({ preventScroll: true });
+}
+function drawGone(gone, words) {
+  const box = $("#gone"), rows = gone.filter(h => { const text = [h.ip, h.mac, h.hostname, h.model, h.vendor, h.type].join(" ").toLowerCase(); return words.every(w => text.includes(w)); });
+  box.hidden = !showGone; $("#hosts").parentElement.hidden = showGone;
+  $("#columns").hidden = showGone;
+  if (!showGone) return box.replaceChildren();
+  $("#empty").hidden = true; $("#hosts-picks").hidden = true;
+  box.replaceChildren(el("p", { class: "muted" }, "In the last scan, but no answer this time. They may be off or unplugged."),
+    rows.length ? el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["IP address", "MAC address", "Manufacturer", "Model", "Hostname", "Device type"].map(t => el("th", {}, t)))),
+      el("tbody", {}, rows.map(h => el("tr", {}, el("td", { class: "num" }, copyable(h.ip)), el("td", { class: "num" }, h.mac ? copyable(h.mac) : ""), ...[h.vendor, h.model, h.hostname, h.type].map(t => el("td", { class: "long" }, t || ""))))))) : el("p", { class: "empty" }, "No devices match this search."));
+}
 function drawColumns() {
   $("#columns > div").replaceChildren(...ordered("hosts", COLUMNS).map(([key, label]) => el("label", { class: "check" },
     el("input", { type: "checkbox", checked: isShown(key), onchange: tryDo(async e => {
@@ -684,9 +724,8 @@ function drawResults() {
   const gone = scan.previous?.gone || [];
   sizable($("#hosts"), "hosts", cols.map(c => c[0]));
   drawPicks("hosts", hosts, rows.length);
-  $("#gone").hidden = !gone.length;
-  $("#gone summary").textContent = `${plural(gone.length, "device")} from the last scan did not answer this time`;
-  $("#gone ul").replaceChildren(...gone.map(h => el("li", {}, [h.ip, h.mac, h.hostname, h.model || h.vendor].filter(Boolean).join("  \u00b7  "))));
+  if (!gone.length) showGone = false;
+  drawChanges(hosts, gone); drawGone(gone, words);
 }
 function cell(h, key) {
   const v = valueOf(h, key);
@@ -851,9 +890,17 @@ function alertIn(box, text) {
 }
 
 /* ---------- all devices ---------- */
+// A name can be the same as the model. It is shown once.
+const different = (...texts) => texts.filter((t, i) => t && texts.findIndex(x => x && x.toLowerCase() === t.toLowerCase()) === i);
 let known = [], knownSort = { key: "lastSeen", dir: -1 };
 const KNOWN = [["myName", "Custom name"], ["ip", "IP address"], ["mac", "MAC address"], ["device", "Device"], ["lastSeen", "Last seen"], ["firstSeen", "First seen"], ["note", "My notes"]];
 const hiddenKnown = () => new Set(S.settings.hiddenDeviceColumns || []);
+// My notes stays out of the way until a device has one, unless it is the only column left.
+const noNotes = () => !listedDevices().some(d => d.note);
+function shownKnown() {
+  const cols = ordered("devices", KNOWN).filter(c => !hiddenKnown().has(c[0])), rest = cols.filter(c => c[0] !== "note");
+  return rest.length && noNotes() ? rest : cols;
+}
 function drawKnownColumns() {
   const list = $("#devices-columns > div");
   const lastStays = () => { const on = $$(":checked", list); $$("input", list).forEach(i => i.disabled = on.length === 1 && i.checked); };
@@ -864,7 +911,7 @@ function drawKnownColumns() {
       S.settings.hiddenDeviceColumns = [...off];
       lastStays(); drawDevices();
       await api("/api/settings", { hiddenDeviceColumns: [...off] });
-    }) }), label)));
+    }) }), key === "note" && noNotes() ? label + " (shown when a device has one)" : label)));
   lastStays();
 }
 $("#devices-columns").ontoggle = () => { if ($("#devices-columns").open) drawKnownColumns(); };
@@ -905,15 +952,21 @@ function drawDevices() {
   const box = $("#devices-body");
   if (!rows.length) drawPicks("devices", listed, 0);
   if (!rows.length) return box.replaceChildren(el("p", { class: "empty" }, listed.length ? "No devices match this search or filter." : known.length ? "Every device here has a randomized MAC address and is hidden." : "Run a scan with this profile and its devices will be listed here."));
-  const cols = ordered("devices", KNOWN).filter(c => !hiddenKnown().has(c[0]));
+  const cols = shownKnown();
+  const compact = S.settings.compactDevices;
+  $$("input[name=rows]").forEach(i => i.checked = (i.value === "compact") === !!compact);
+  const oneLine = d => {
+    const all = different(d.announced || d.hostname, d.model, d.type, d.vendor), name = all[0] || "", more = d.type || d.vendor;
+    return el("td", { class: "long cut", title: [...all, d.likely && `Probably the same as ${likelyText(d)}`].filter(Boolean).join("\n") }, name, more && more.toLowerCase() !== name.toLowerCase() ? el("span", { class: "muted kind" }, more) : null);
+  };
   const cells = d => ({
     myName: el("td", { class: "long" }, el("button", { class: d.myName ? "plain named" : "plain", style: "padding:0;white-space:normal;text-align:left", onclick: () => showDevice(d, !d.myName) }, d.myName || "Add a name")),
-    ip: el("td", { class: "num" }, lines(...d.ips.map(ip => copyable(ip)))), mac: el("td", { class: "num" }, copyable(d.mac) || "Not available"),
-    device: el("td", { class: "long" }, lines(d.announced || d.hostname, d.model, d.type, d.vendor, d.likely && `Probably the same as ${likelyText(d)}`)),
+    ip: compact && d.ips.length > 1 ? el("td", { class: "num", title: d.ips.join("\n") }, copyable(d.ips[0]), el("span", { class: "muted" }, ` and ${d.ips.length - 1} more`)) : el("td", { class: "num" }, lines(...d.ips.map(ip => copyable(ip)))), mac: el("td", { class: "num" }, copyable(d.mac) || "Not available"),
+    device: compact ? oneLine(d) : el("td", { class: "long" }, lines(...different(d.announced || d.hostname, d.model, d.type, d.vendor), d.likely && `Probably the same as ${likelyText(d)}`)),
     lastSeen: el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), firstSeen: el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
-    note: el("td", { class: "long" }, d.note)
+    note: el("td", { class: compact ? "long cut" : "long", title: compact && d.note }, d.note)
   });
-  box.replaceChildren(el("div", { class: "table-wrap pins" }, el("table", {},
+  box.replaceChildren(el("div", { class: "table-wrap pins" + (compact ? " compact" : "") }, el("table", {},
     el("thead", {}, el("tr", {}, cols.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },
       heading("devices", k, label + (key === k ? (dir > 0 ? " \u25B4" : " \u25BE") : ""), () => {
         sortKnown(k, key === k ? -dir : k.endsWith("Seen") ? -1 : 1);  // dates start with the newest
@@ -925,6 +978,11 @@ function drawDevices() {
   drawPicks("devices", listed, rows.length);
 }
 $("#devices-search").oninput = drawDevices;
+$$("input[name=rows]").forEach(i => i.onchange = tryDo(async () => {
+  S.settings.compactDevices = i.value === "compact";
+  drawDevices();
+  await api("/api/settings", { compactDevices: S.settings.compactDevices });
+}));
 $("#devices-hide").onchange = tryDo(async e => {
   S.settings.hideRandom = e.target.checked; drawDevices();
   await api("/api/settings", { hideRandom: S.settings.hideRandom });

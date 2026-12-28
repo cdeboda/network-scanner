@@ -33,6 +33,7 @@
   <section id="tab-scan" role="tabpanel">
     <div id="setup" class="card" role="region" aria-labelledby="setup-title" hidden></div>
     <form id="scan-form" class="controls">
+      <div id="fold" hidden><strong id="fold-place"></strong> <span id="fold-range" class="muted"></span> <button type="button" id="unfold" class="plain" aria-expanded="false">Change</button></div>
       <div class="wide place"><label class="field location">Location <select id="building"></select></label><div id="here" role="status"></div></div>
       <fieldset class="field"><legend>Addresses</legend>
         <div class="kinds"><div id="kinds" class="segments">
@@ -43,8 +44,8 @@
         </div><button type="button" id="add-range" class="plain" hidden></button></div>
       </fieldset>
       <div class="wide"><label class="field range">Range to scan <input id="range" autocomplete="off" spellcheck="false" placeholder="192.168.1.0/24 or 192.168.1.10-192.168.1.254"></label></div>
-      <div class="wide" role="status"><p id="hint" class="hint"></p><p id="hint-warn" class="hint warn"></p></div>
-      <div class="wide"><button id="start" class="primary">Start scan</button></div>
+      <div class="wide hints" role="status"><p id="hint" class="hint"></p><p id="hint-warn" class="hint warn"></p></div>
+      <div class="wide go"><button id="start" class="primary">Start scan</button><button type="button" id="refold" class="plain" hidden>Show less</button></div>
     </form>
     <div id="progress" hidden>
       <div class="line"><strong id="phase"></strong><span id="progress-text"></span><button id="stop" type="button">Stop</button></div>
@@ -54,6 +55,7 @@
       <div class="title"><h2 id="result-title"></h2><span id="result-state" class="tag" hidden></span></div>
       <dl id="result-sub" class="facts"></dl>
       <div id="notes"></div>
+      <div id="changes" class="chips" role="group" aria-label="Changes since the last scan" hidden></div>
       <div class="toolbar">
         <input id="search" type="search" placeholder="Search these devices" aria-label="Search these devices">
         <details id="columns" class="menu"><summary>Columns</summary><div></div></details>
@@ -66,7 +68,7 @@
       <div id="hosts-picks" class="picks" hidden></div>
       <div class="table-wrap pins"><table id="hosts"><thead></thead><tbody></tbody></table></div>
       <p id="empty" class="empty" hidden></p>
-      <details id="gone" class="card" hidden><summary></summary><ul></ul></details>
+      <div id="gone" hidden></div>
     </div>
     <p id="start-here" class="empty">Choose a location and start a scan. Devices appear here as they are found.</p>
   </section>
@@ -83,6 +85,10 @@
         <option value="firstSeen:-1">First seen, newest first</option><option value="ip:1">IP address</option><option value="myName:1">Custom name</option>
         <option value="" hidden>Column heading</option>
       </select></label>
+      <div id="devices-rows" class="segments" role="radiogroup" aria-label="Row height">
+        <label><input type="radio" name="rows" value="full"><span>Full</span></label>
+        <label title="One line for each device. The rest is in its window."><input type="radio" name="rows" value="compact"><span>Compact</span></label>
+      </div>
       <details id="devices-columns" class="menu"><summary>Columns</summary><div></div></details>
       <button class="plain" data-reset="devices" hidden>Reset columns</button>
       <details id="devices-export" class="menu"><summary>Export</summary><div>

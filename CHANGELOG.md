@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.0 - 2026-12-28
+- **New:** Buttons above the results count what changed since the last scan, such as "New device" or "Didn't answer". Click one to see only those devices.
+- **New:** Compact on Devices shows each device on one line.
+- **New:** Once results are showing, the scan form folds up to one line. Choose Change to open it.
+- **Changed:** "Since last scan" has clearer names. "New device" means no earlier scan in the profile found it, and "Returned" means it was seen before but not in the last scan. "Was at" is now "Previously at".
+- **Changed:** Devices hides My notes until a device has one, and shows a name that is the same as the model only once.
+- **Fixed:** The hint in the search box on Devices was cut off.
+
 ## 1.19.0 - 2026-12-27
 - **New:** "Since last scan" says "Never seen before" for a device that no earlier scan in the profile has found. "New" still means it was not in the last scan.
 - **New:** A phone or laptop that changed its made-up MAC address shows which earlier device it is probably the same as. This is a guess from its name, and nothing is merged.

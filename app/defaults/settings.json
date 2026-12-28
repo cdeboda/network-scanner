@@ -16,6 +16,7 @@
   "columnOrder": {},
   "settingsHeight": 0,
   "hideRandom": false,
+  "compactDevices": false,
   "gettingStarted": "auto",
   "theme": "system",
   "themeColor": "default",

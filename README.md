@@ -24,6 +24,8 @@ Setup.bat is only for a source download (Code, then Download ZIP), which has no 
 2. Pick the location. The app starts on the one you are connected to when it recognizes the network.
 3. Choose All, Static, DHCP or Custom, then Start scan.
 
+Once results are showing, these choices fold up to one line. Choose Change to open them again.
+
 A choice stays greyed out until that location has the range it needs. The link beside the choices, such as "Add DHCP range", opens Settings at the right box.
 
 "All" is every address at the location, and is chosen when the app starts and when the location or profile changes. It scans the location's whole block, or its static and DHCP ranges together if Settings has no whole block for it. "Custom" is any range you type.
@@ -40,9 +42,19 @@ Click a device for everything the scan learned about it. There you can give it a
 
 To copy an IP or MAC address from Scan or Devices, point at it and choose the copy icon.
 
-"Since last scan" says New when a device was not in the last scan of that range, or Never seen before when no scan in this profile has found it until now. It can also say "Was at" an earlier address, Different device, or No change. "Same IP" means something answered at the same address, but a MAC address was missing, so the app can't tell if it is the same device.
+"Since last scan" compares a scan with the one before it, of the same range:
 
-Columns with nothing in them are hidden. Tick one under Columns to keep it.
+- **New device:** no earlier scan in this profile found it
+- **Returned:** seen before, but not in the last scan
+- **Not in last scan:** the app has no record of whether it was seen before
+- **Previously at** an address: the same device, now at another IP
+- **New device at this IP** or **Different device at this IP:** another device had this address in the last scan
+- **No change:** the same device at the same address
+- **Same IP:** something answered at the same address, but a MAC address was missing, so the app can't tell if it is the same device.
+
+The buttons above the results count each kind of change. Click one to see only those devices. "Didn't answer" lists the devices from the last scan that are missing now, and All goes back to the whole list.
+
+Columns with nothing in them are hidden. Tick one under Columns to keep it. On Devices, My notes appears once a device has one.
 
 To see only some devices, choose the filter icon in a column heading, such as Manufacturer, and tick one or more choices. What is filtered is listed above the table, where the "×" clears it. Filters do not change what an export includes.
 
@@ -50,7 +62,7 @@ To see only some devices, choose the filter icon in a column heading, such as Ma
 
 ## All your devices
 
-"Devices" lists every device seen with the current profile, when it was first and last seen, and your names and notes. Click a column heading to sort by it, and choose which columns to show under Columns. Sort by "Last seen, oldest first" to find devices that have gone quiet. The filter icon in the Device heading picks by manufacturer, model or device type.
+"Devices" lists every device seen with the current profile, when it was first and last seen, and your names and notes. Click a column heading to sort by it, and choose which columns to show under Columns. Compact shows each device on one line, with its name and type. Click a device for the rest. Sort by "Last seen, oldest first" to find devices that have gone quiet. The filter icon in the Device heading picks by manufacturer, model or device type.
 
 Phones and tablets often use a made-up MAC address and change it, so one can be listed several times. "Hide randomized MACs" leaves them out, except any with a name or notes. They are still scanned and saved.
 
