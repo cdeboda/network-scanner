@@ -2,8 +2,10 @@
 import json
 import os
 import re
+import socket
 import sys
 import threading
+import time
 import traceback
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,7 +13,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import openpyxl
 
-from . import compare, export, free, osnet, workbook
+from . import compare, export, free, osnet, updates, workbook
 from .backups import Backups
 from .netutil import MAX_ADDRESSES, RangeError, all_private, contains, count, int_ip, ip_int, location_here, merge, parse_ranges, rest_of_block, subtract
 from .devices import Devices
@@ -34,6 +36,8 @@ class App:
         self.backups = Backups(os.path.join(os.path.dirname(data_dir), "backups"), data_dir)
         self.closed = ""  # why the app can't be used right now
         self.refreshing = False
+        self.started = str(time.time_ns())  # so the page can tell when the app was started again
+        self.update = None  # the files of an update to install once the server has stopped
         self.lock, self.free_lock = threading.Lock(), threading.Lock()
         self.quit = threading.Event()
         self.open_data()
@@ -74,6 +78,28 @@ class App:
                 raise
             self.closed = ""
         return {"saved": saved}
+
+    # --- updates ---------------------------------------------------------------
+    def install_update(self, wanted):
+        """Download the release that was shown and back up the data. main.py installs it after the server stops."""
+        root = os.path.dirname(self.app_dir)
+        idle = "Wait until the scan is finished, then install the update."
+        if self.busy():
+            raise StoreError(idle)
+        files = updates.download(root, self.version, wanted)  # the app can still be used during this
+        with self.lock:
+            if self.closed or self.update:
+                raise StoreError(self.closed or "The update is already being installed.")
+            if self.busy() or self.live and not self.live.filed.is_set():
+                raise StoreError(idle)
+            self.closed = "An update is being installed. The app starts again in a moment."
+            try:
+                with self.store.lock, self.devices.lock:  # not while a change is being saved
+                    self.backups.make(self.store, updates.BACKUP)
+            except BaseException:
+                self.closed = ""
+                raise
+            self.update = files
 
     # --- identification -------------------------------------------------------
     def identifier(self, profile_key):
@@ -442,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
         path, query = unquote(url.path), {k: v[0] for k, v in parse_qs(url.query).items()}
         app = self.app
         if path == "/api/hello":
-            return self._send({"app": "network-scanner", "folder": app.data_dir, "version": app.version})
+            return self._send({"app": "network-scanner", "folder": app.data_dir, "version": app.version, "started": app.started})
         if app.closed and path.startswith("/api/"):
             raise StoreError(app.closed)
         if path == "/api/state":
@@ -561,6 +587,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/open-data":
             app.open_data_folder()
             return self._send({"ok": True})
+        if path == "/api/newest":
+            return self._send(updates.check(os.path.dirname(app.app_dir), app.version))
+        if path == "/api/update":
+            app.install_update(str(body.get("version") or ""))
+            self.close_connection = True
+            self._send({"started": app.started})
+            return app.quit.set()
         if path == "/api/backups/make":
             return self._send({"name": app.backups.make(app.store)})
         if path == "/api/backups/restore":
@@ -626,3 +659,25 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     # On Windows, address reuse would let two copies share one port.
     allow_reuse_address = sys.platform != "win32"
+
+    def __init__(self, *arguments):
+        self.connections = set()
+        super().__init__(*arguments)
+
+    def process_request(self, request, client_address):
+        self.connections.add(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request):
+        self.connections.discard(request)
+        super().shutdown_request(request)
+
+    def stop(self):
+        """Give up the address, and end the connections a browser keeps open. Otherwise it keeps asking this version."""
+        self.shutdown()
+        self.server_close()
+        for request in list(self.connections):
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed

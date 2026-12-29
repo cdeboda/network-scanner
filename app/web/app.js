@@ -762,7 +762,7 @@ function showDevice(h, naming = false) {
   const saveOnEnter = e => { if (e.key === "Enter" && !e.isComposing && (e.target === name || e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); } };
   name.onkeydown = note.onkeydown = saveOnEnter;
   // Fills in the box without saving, so the name can still be changed. Enter or the save button keeps it.
-  // A device that announces no name offers its hostname, without the network's part: iPad-125.local is iPad-125.
+  // A device that announces no name offers its hostname, without the network's part: example-tablet.local is example-tablet.
   const announced = (h.announced || "").trim().slice(0, 100), offer = announced || (h.hostname || "").trim().split(".")[0];
   const use = offer && el("button", { title: `Fills in the name box with "${offer}". Nothing is saved yet.`, onclick: () => { name.value = offer; use.hidden = true; check(); name.focus(); } }, `Use ${announced ? "announced name" : "hostname"}: ${offer}`);
   note.oninput = check;
@@ -1409,7 +1409,7 @@ async function drawData() {
     fill(list, !rows.length ? el("p", { class: "empty" }, "No backups yet.") : el("div", { class: "table-wrap" }, el("table", {},
       el("thead", {}, el("tr", {}, ["Made", "Scans", "Size", "File", ""].map(t => el("th", {}, t)))),
       el("tbody", {}, rows.map(b => el("tr", {},
-        el("td", {}, when(b.when), b.before ? el("div", { class: "muted" }, "Before a restore") : null), el("td", { class: "num" }, b.problem ? "" : b.scans), el("td", { class: "num" }, fileSize(b.size)),
+        el("td", {}, when(b.when), b.before ? el("div", { class: "muted" }, `Before ${b.before}`) : null), el("td", { class: "num" }, b.problem ? "" : b.scans), el("td", { class: "num" }, fileSize(b.size)),
         el("td", { class: "long" }, b.name, b.problem ? el("div", { class: "hint warn" }, b.problem) : null),
         el("td", { class: "actions" }, el("button", { type: "button", disabled: !!b.problem, onclick: tryDo(() => restore(b)) }, "Restore"),
           el("a", { class: "button", href: "/api/backups/file?name=" + encodeURIComponent(b.name) }, "Download"),
@@ -1463,6 +1463,31 @@ function formatted(text) {
   }
   return out;
 }
+let installing = false;
+async function installUpdate(n) {
+  if (installing) return;
+  if (scan?.state === "running") return say("Wait until the scan is finished, then install the update.", "error");
+  const lost = unsaved().length ? " Changes in Settings that you have not saved are lost." : "";
+  if (!await ask(`Install version ${n.newest}?`, `The app downloads it from GitHub, backs up your data and starts again. Your data stays as it is. If the new version does not start, ${S.version} is put back.${lost}`, "Install")) return;
+  installing = true;
+  let before;
+  try {
+    say(`Downloading version ${n.newest}.`);
+    before = (await api("/api/update", { version: n.newest })).started;
+  } catch (e) { installing = false; throw e; }
+  const text = el("p", { role: "status" }, "This takes a moment. Keep the black window open. If this version has a newer Python, a new black window takes over.");
+  document.body.replaceChildren(el("main", {}, el("h1", {}, `Installing version ${n.newest}`), text));
+  scan = null;
+  for (const end = Date.now() + 600000; Date.now() < end;) {
+    await new Promise(done => setTimeout(done, 700));
+    let now;
+    try { now = await api("/api/hello"); } catch { continue; }  // between the old and the new version
+    if (now.started === before) continue;
+    try { sessionStorage.setItem("updated", JSON.stringify([n.newest, now.version])); } catch { }
+    return location.reload();
+  }
+  text.textContent = "The app has not started again here. It may have opened in another tab. If not, the black window says what happened.";
+}
 async function drawAbout() {
   const box = $("#set-about"), v = S.vendors, small = (...text) => el("p", { class: "muted" }, ...text);
   let about;
@@ -1475,9 +1500,24 @@ async function drawAbout() {
   const details = [`Network Scanner ${S.version}`, `Data: ${S.dataFolder}`, `App: ${about.app}`, `Manufacturer list: ${v.date || "unknown date"}, ${plural(v.count, "entry", "entries")}, ${v.source}`,
     `Saved: ${plural(S.scans.length, "scan")}, ${plural(Object.keys(S.profiles).length, "profile")}`, ...versions];
   const file = (title, text) => text && el("details", {}, el("summary", {}, title), el("div", { class: "file", tabindex: 0 }, ...formatted(text)));
+  const newest = el("div", { role: "status" });
+  const check = el("button", { type: "button", onclick: tryDo(async () => {
+    check.disabled = true; check.textContent = "Checking"; newest.replaceChildren();
+    try {
+      const n = await api("/api/newest", {});
+      if (!n.newer) return newest.replaceChildren(small(n.newest === S.version ? "You have the newest version." : `You have ${S.version}. The newest release is ${n.newest}.`));
+      fill(newest, el("p", {}, el("strong", {}, `Network Scanner ${n.newest} is available`), n.date && ` \u00b7 released ${day(n.date)}`),
+        n.notes.trim() && el("details", {}, el("summary", {}, `What's new in ${n.newest}`), ...formatted(n.notes)),
+        el("div", { class: "row" }, n.canInstall && el("button", { type: "button", class: "primary", onclick: tryDo(() => installUpdate(n)) }, "Install update"),
+          el("a", { href: n.page, target: "_blank", rel: "noreferrer noopener" }, "Open the download page")),
+        !n.canInstall && small("This one can't be installed from here. The steps are under \"Updating\" in the readme below."));
+    } catch (e) { newest.replaceChildren(small(e.message)); }
+    finally { check.disabled = false; check.textContent = "Check for updates"; }
+  }) }, "Check for updates");
   fill(box, el("h2", {}, "About"),
     el("p", {}, el("strong", {}, `Network Scanner ${S.version}`), about.built && ` · ${/^\d/.test(about.built) ? "built " : ""}${day(about.built)}`),
     small("Finds the devices on a network and shows what they are. It runs only on this computer, and nothing about your devices is ever sent anywhere."),
+    el("div", { class: "row" }, check, small("Asks GitHub for the newest version, only when you choose it.")), newest,
     !setupSeen && el("button", { type: "button", id: "show-setup", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", { gettingStarted: "show" });
       openTab("scan"); await closeSettings();
@@ -1778,6 +1818,9 @@ tryDo(async () => {
   try {
     const restored = sessionStorage.getItem("restored");
     if (restored) { sessionStorage.removeItem("restored"); say(`Restored the backup from ${restored}.`); }
+    const [wanted, got] = JSON.parse(sessionStorage.getItem("updated") || "[]");
+    sessionStorage.removeItem("updated");
+    if (wanted) wanted === got ? say(`Version ${got} is installed.`) : say(`Version ${wanted} could not be installed, so ${got} was put back. The black window says why.`, "error");
   } catch { }
   if (S.damaged.length) say(`The file with your ${S.damaged.join(" and ")} was damaged, so the app started without it. The damaged file is still in the data folder, with ".damaged" after its name. To get the information back, restore a backup under Settings, Backup.`, "error");
   if (S.live) follow(S.live);

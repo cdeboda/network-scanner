@@ -94,7 +94,7 @@ class Backups:
             made = datetime.strptime(re.sub(r".*(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d).*", r"\1", name), "%Y-%m-%d_%H-%M-%S")
         except ValueError:
             made = datetime.fromtimestamp(int(os.path.getmtime(path)))
-        info = {"name": name, "size": os.path.getsize(path), "before": BEFORE in name, "scans": 0, "problem": "", "when": made.isoformat()}
+        info = {"name": name, "size": os.path.getsize(path), "before": "a restore" if BEFORE in name else "an update" if "_before_update" in name else "", "scans": 0, "problem": "", "when": made.isoformat()}
         try:
             with zipfile.ZipFile(path) as archive:
                 info["scans"] = sum(p.startswith("scans/") for p in _files(archive))

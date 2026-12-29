@@ -9,10 +9,8 @@ import io
 import os
 import re
 import secrets
-import ssl
 import threading
 import urllib.error
-import urllib.request
 from datetime import datetime
 
 from . import winhttp
@@ -177,15 +175,7 @@ class Vendors:
         # IEEE refuses requests that do not look like a browser.
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "text/csv,*/*"}
         try:
-            try:
-                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as reply:
-                    raw = reply.read(MAX_BYTES)
-            except urllib.error.URLError as error:
-                if not (isinstance(error.reason, ssl.SSLCertVerificationError) and os.name == "nt"):
-                    raise
-                # Python only knows the certificates already on this computer. Windows also gets missing ones
-                # from Microsoft, as it does for a browser, and still refuses a website it can't trust.
-                raw = winhttp.get(url, headers, MAX_BYTES)
+            raw = winhttp.fetch(url, headers, MAX_BYTES)
         except winhttp.NotTrusted:
             raise UpdateError("Windows could not confirm that this is the real IEEE website, so nothing was downloaded. "
                               "Your current list was kept. Antivirus software or a network filter that checks secure "

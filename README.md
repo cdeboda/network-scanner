@@ -118,7 +118,7 @@ Open Settings with the cog at the top right. Each section has its own Save butto
 - **Manufacturers:** "Check for updates" downloads the latest IEEE list and shows what would be added, renamed or removed, and which of your devices would change. Nothing changes until you choose Apply, and "Undo last update" goes back. This needs internet. Your MAC addresses are never sent anywhere. Your own corrections are kept separately and always win.
 - **Appearance:** Light, Dark or Use system setting, a theme color, and a text size for the whole app.
 - **Backup:** "Back up now" saves everything in the data folder as one zip file in the backups folder, and lists the backups you have. "Restore" goes back to one, after backing up your current data. "Restore from a file" is for a backup from somewhere else, such as another computer. Download important backups to another drive.
-- **About:** The version and what is new in it, where your files are, this readme and the full changelog. The version number beside the app's name opens it too.
+- **About:** The version and what is new in it, "Check for updates" and "Install update", where your files are, this readme and the full changelog. The version number beside the app's name opens it too.
 
 Drag the bottom edge of the Settings window to make it taller or shorter, or double-click the edge for the normal height. The height is remembered.
 
@@ -136,11 +136,19 @@ Drag a column edge to resize it, or double-click the edge to fit its contents. D
 
 ## Updating
 
-Most updates only need the app-only zip:
+To see if there is a newer version, choose "Check for updates" under Settings, About. It asks GitHub only when you choose it, sends nothing about your network, and shows what is new. This needs internet.
+
+"Install update" then downloads the new version, checks that it arrived intact, backs up your data, replaces the program files and starts the app again. Your data stays as it is. If the new version does not start, the old one is put back. Keep the black window open meanwhile. The app keeps the 5 newest backups it made before an update, and never deletes the ones you made.
+
+Now and then a version also needs a newer Python. The download is then larger, and a new black window opens to finish the update while the old one closes. If it fails, both the old app and the old Python are put back.
+
+If the update is cut off, for example by a power loss, and the app no longer starts, update by hand as below. If that does not help, extract the full zip somewhere else and replace the "app" and "python" folders with the new ones. Your data is not affected.
+
+To update by hand, if the version does not need a newer Python:
 
 1. Quit Network Scanner.
 2. Delete the "app" folder.
-3. Extract the zip into the same place. Replace the changelog, and the readme or launcher if the zip has a new one.
+3. Extract the app-only zip into the same place. Replace the readme, changelog and launcher when Windows asks.
 
 Use the full zip to set up another computer.
 

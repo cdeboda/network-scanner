@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.0 - 2026-12-29
+- **New:** "Check for updates" under Settings, About tells you when a newer version is out and what is new in it. It asks GitHub only when you choose it.
+- **New:** "Install update" downloads that version, backs up your data, replaces the app and starts it again. It also replaces Python when a version needs a newer one. If the new version does not start, the old one is put back.
+
 ## 1.20.0 - 2026-12-28
 - **New:** Buttons above the results count what changed since the last scan, such as "New device" or "Didn't answer". Click one to see only those devices.
 - **New:** Compact on Devices shows each device on one line.

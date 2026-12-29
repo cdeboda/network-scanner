@@ -1,6 +1,9 @@
 """Download over HTTPS with Windows' own networking, which checks certificates the way Windows does."""
 import ctypes
+import os
+import ssl
 import urllib.error
+import urllib.request
 from ctypes import byref, c_int, c_void_p
 from ctypes.wintypes import DWORD, LPCWSTR
 from urllib.parse import urlsplit
@@ -41,6 +44,19 @@ def _need(result):
     if code in CERTIFICATE_ERRORS:
         raise NotTrusted("Windows does not trust the website's certificate (%d)" % code)
     raise OSError("Windows network error %d" % code)
+
+
+def fetch(url, headers, limit, seconds=60):
+    """The body of a web page, read by Python, or by Windows when Python can't confirm the certificate."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=seconds) as reply:
+            return reply.read(limit)
+    except urllib.error.URLError as error:
+        if not (isinstance(error.reason, ssl.SSLCertVerificationError) and os.name == "nt"):
+            raise
+    # Python only knows the certificates already on this computer. Windows also gets missing ones
+    # from Microsoft, as it does for a browser, and still refuses a website it can't trust.
+    return get(url, headers, limit, seconds)
 
 
 def get(url, headers, limit, seconds=60):

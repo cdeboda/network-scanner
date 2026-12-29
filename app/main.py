@@ -39,6 +39,10 @@ def already_running(port):
 
 
 def main():
+    from core import updates
+    if "--finish-update" in sys.argv:
+        return updates.finish(ROOT)
+    updates.clean()
     from core.server import App, Handler, Server
     with open(os.path.join(APP, "VERSION.txt"), encoding="utf-8") as handle:
         version = handle.readline().strip()  # the build date is on the next line
@@ -55,7 +59,9 @@ def main():
         return 1
     remove_old_documents()
     server = None
-    for port in range(FIRST_PORT, FIRST_PORT + 20):
+    ports = list(range(FIRST_PORT, FIRST_PORT + 20))
+    wanted = [p for p in ports if "--port=%d" % p in sys.argv]  # after an update, where the open page looks for it
+    for port in wanted + [p for p in ports if p not in wanted]:
         try:
             server = Server(("127.0.0.1", port), Handler)
             break
@@ -89,7 +95,9 @@ def main():
         app.live.stop.set()
         app.live.thread.join(15)
         app.finish(app.live)
-    server.shutdown()
+    server.stop()
+    if app.update:
+        return updates.install(ROOT, app.update, port, show)
     return 0
 
 
