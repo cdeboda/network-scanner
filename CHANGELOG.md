@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.1 - 2026-12-29
+- **Changed:** Settings, About is easier to find your way in. The version and "Check for updates" share one box, the changelog is next to "What's new", and the Getting started button is under Help.
+- **Changed:** The hint beside "Check for updates" is gone.
+
 ## 1.21.0 - 2026-12-29
 - **New:** "Check for updates" under Settings, About tells you when a newer version is out and what is new in it. It asks GitHub only when you choose it.
 - **New:** "Install update" downloads that version, backs up your data, replaces the app and starts it again. It also replaces Python when a version needs a newer one. If the new version does not start, the old one is put back.

@@ -209,6 +209,10 @@ th.drop-before { box-shadow: inset 3px 0 var(--accent); } th.drop-after { box-sh
 #version { padding: 2px 5px; font-size: 13px; font-weight: 400; color: var(--muted); }
 #set-about p { margin: 0 0 6px; overflow-wrap: anywhere; } #set-about .muted { font-size: 14px; } #set-about .row { align-items: center; margin: 0 0 12px; } #set-about .row p { margin: 0; }
 #set-about .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin: 16px 0; } #set-about .columns strong { display: block; margin-bottom: 4px; }
+#set-about .version { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+#set-about .version > .row { justify-content: space-between; margin: 0; } #set-about .version > .row strong { font-size: 17px; }
+#set-about .version [role=status]:not(:empty) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); } #set-about .version [role=status] > :last-child { margin-bottom: 0; }
+#set-about h3 { margin: 18px 0 8px; font-size: inherit; }
 #set-about .small { font-size: 13px; padding: 4px 10px; }
 #set-about details { margin: 10px 0; padding: 9px 14px; border: 1px solid var(--line); border-radius: 8px; } #set-about summary { cursor: pointer; }
 #set-about .file { max-height: 420px; overflow: auto; margin-top: 8px; }

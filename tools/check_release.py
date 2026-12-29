@@ -1,6 +1,8 @@
 """Check the two zips before they go on GitHub, and write the release notes.
 
-    python -I tools/check_release.py <full zip> <app-only zip> <notes file to write>
+    python -I tools/check_release.py <full zip> <app-only zip> <notes file to write> [<version with the full zip>]
+
+Give the last version when only the app-only zip is published, as for most patches. The notes then say where the full zip is.
 
 Every file in a zip must be one that Git tracks in this folder, with the same contents, or come from the official
 Python package. So scans, profiles, device names, settings, backups and Excel files can't be in a release.
@@ -46,7 +48,7 @@ def notes(version):
     return re.search(r"(?ms)^## %s - [^\n]*\n(.*?)(?=^## |\Z)" % re.escape(version), text).group(1).strip() + "\n"
 
 
-def main(full, small, target):
+def main(full, small, target, last_full=None):
     if subprocess.run(["git", "-C", HERE, "status", "--porcelain"], capture_output=True, check=True).stdout.strip():
         sys.exit("There are changes here that are not committed, so the zips can't be checked.")
     version = build.version_and_date()[0]
@@ -59,10 +61,13 @@ def main(full, small, target):
         sys.exit("Don't release these zips.\n  " + "\n  ".join(wrong))
     with open(target, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(notes(version))
+        if last_full:
+            handle.write("\nTo set up another computer, get the full zip of version %s, then update it: "
+                         "https://github.com/cdeboda/network-scanner/releases/tag/v%s\n" % (last_full, last_full))
     print("Both zips hold only the app, its documents and Python. Version %s, notes in %s" % (version, target))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     main(*sys.argv[1:])

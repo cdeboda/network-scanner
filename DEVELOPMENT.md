@@ -52,6 +52,8 @@ git push origin v<version>
 gh release create v<version> --verify-tag --title "Network Scanner <version>" --notes-file out/notes.md <both zips>
 ```
 
+A patch gets only the app-only zip, unless Python, the libraries or the build scripts changed. Then end the `check_release.py` command with the last version that has a full zip.
+
 "Install update" in the app needs the app-only zip on every release, and a full zip on each release that changes Python, both with these names.
 `check_release.py` stops if a zip holds anything but the app's files in Git and the Python package.
 

@@ -1514,21 +1514,24 @@ async function drawAbout() {
     } catch (e) { newest.replaceChildren(small(e.message)); }
     finally { check.disabled = false; check.textContent = "Check for updates"; }
   }) }, "Check for updates");
+  const built = about.built && (/^\d/.test(about.built) ? `Built ${day(about.built)}` : about.built);
   fill(box, el("h2", {}, "About"),
-    el("p", {}, el("strong", {}, `Network Scanner ${S.version}`), about.built && ` · ${/^\d/.test(about.built) ? "built " : ""}${day(about.built)}`),
     small("Finds the devices on a network and shows what they are. It runs only on this computer, and nothing about your devices is ever sent anywhere."),
-    el("div", { class: "row" }, check, small("Asks GitHub for the newest version, only when you choose it.")), newest,
-    !setupSeen && el("button", { type: "button", id: "show-setup", onclick: tryDo(async () => {
-      S.settings = await api("/api/settings", { gettingStarted: "show" });
-      openTab("scan"); await closeSettings();
-    }) }, "Show the Getting started steps"),
+    el("div", { class: "version" },
+      el("div", { class: "row" }, el("div", {}, el("strong", {}, `Network Scanner ${S.version}`), built && small(built)), check), newest),
     current && el("details", {}, el("summary", {}, `What's new in ${S.version}`), ...formatted(changes)),
+    file("Changelog", about.changelog),
     el("div", { class: "columns" },
       el("div", {}, el("strong", {}, "Your files"), small(`Data: ${S.dataFolder}`, el("br"), `App: ${about.app}`),
         about.canOpen && el("button", { type: "button", title: "Opens the folder in File Explorer", onclick: tryDo(() => api("/api/open-data", {})) }, "Open data folder")),
       el("div", {}, el("strong", {}, "Manufacturer list"), small(v.date ? `Updated ${day(v.date)}` : "Unknown date", el("br"), plural(v.count, "entry", "entries"), el("br"), `Source: IEEE, ${v.source}`))),
     el("div", { class: "row" }, small(versions.join(" · ")), el("button", { type: "button", class: "small", onclick: () => copy(details.join("\n"), "these details") }, "Copy details")),
-    file("Changelog", about.changelog), file("Readme", about.readme));
+    (!setupSeen || about.readme) && el("h3", {}, "Help"),
+    !setupSeen && el("button", { type: "button", id: "show-setup", onclick: tryDo(async () => {
+      S.settings = await api("/api/settings", { gettingStarted: "show" });
+      openTab("scan"); await closeSettings();
+    }) }, "Show the Getting started steps"),
+    file("Readme", about.readme));
 }
 let editing = "";  // the profile being edited in Profiles and in Profile rules, which need not be the one in use
 let ownRules = () => [];  // the rules on screen in Profile rules

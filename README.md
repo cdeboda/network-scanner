@@ -14,7 +14,7 @@ Nothing is installed and no administrator rights are needed. The app runs only o
 
 ## Getting it from GitHub
 
-Most people should download the full zip from the repository's Releases page. It has everything, so follow the steps above.
+Most people should download the newest full zip from the repository's Releases page. Small updates only have the app-only zip, and link to it. It has everything, so follow the steps above.
 
 Setup.bat is only for a source download (Code, then Download ZIP), which has no python folder. Extract the zip and double-click "Setup.bat". It downloads Python from nuget.org, checks it and makes the python folder, and installs nothing on your computer. Then start the app with "Network Scanner.bat".
 
