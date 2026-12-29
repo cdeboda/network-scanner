@@ -17,6 +17,7 @@
   "settingsHeight": 0,
   "hideRandom": false,
   "compactDevices": false,
+  "checkUpdates": false,
   "gettingStarted": "auto",
   "theme": "system",
   "themeColor": "default",

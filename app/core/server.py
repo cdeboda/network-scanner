@@ -37,6 +37,7 @@ class App:
         self.closed = ""  # why the app can't be used right now
         self.refreshing = False
         self.started = str(time.time_ns())  # so the page can tell when the app was started again
+        self.release = None  # the last answer from GitHub about updates
         self.update = None  # the files of an update to install once the server has stopped
         self.lock, self.free_lock = threading.Lock(), threading.Lock()
         self.quit = threading.Event()
@@ -80,6 +81,12 @@ class App:
         return {"saved": saved}
 
     # --- updates ---------------------------------------------------------------
+    def newest(self, again):
+        """What GitHub says about the newest release. The check at the start is made once while the app runs."""
+        if again or not self.release:
+            self.release = updates.check(os.path.dirname(self.app_dir), self.version)
+        return self.release
+
     def install_update(self, wanted):
         """Download the release that was shown and back up the data. main.py installs it after the server stops."""
         root = os.path.dirname(self.app_dir)
@@ -507,6 +514,8 @@ class Handler(BaseHTTPRequestHandler):
             record = app.record(found.group(1))
             record["newest"] = record["state"] != "running" and app.newest_for(record)
             record["previous"] = compare.with_previous(record, app.store.previous(record))
+            if record["previous"]:
+                record["previous"]["gone"] = [app.devices.label(dict(h), record.get("profileKey", "")) for h in record["previous"]["gone"]]
             return self._send(record)
         found = re.fullmatch(r"/api/compare/([\w\-]+)", path)
         if found:
@@ -588,7 +597,7 @@ class Handler(BaseHTTPRequestHandler):
             app.open_data_folder()
             return self._send({"ok": True})
         if path == "/api/newest":
-            return self._send(updates.check(os.path.dirname(app.app_dir), app.version))
+            return self._send(app.newest(bool(body.get("again"))))
         if path == "/api/update":
             app.install_update(str(body.get("version") or ""))
             self.close_connection = True

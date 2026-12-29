@@ -319,6 +319,8 @@ def install_release(files, small, install):
             patiently(lambda p: p.unlink(), backup)
             print("The data is unchanged, so its new backup was deleted again", file=sys.stderr)
         raise
+    with contextlib.suppress(FileNotFoundError):  # an update that was cut off is over now
+        patiently(lambda p: p.unlink(), install / "update-unfinished.txt")
     remove(safe)
     print("Installed %d files, all the same as in the zip. python %s" % (len(files), "was replaced" if changes_python else "didn't change"))
     print("Data (%d files) and %d earlier backups are unchanged" % (len(data), len(backups)))

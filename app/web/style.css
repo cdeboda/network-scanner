@@ -206,10 +206,12 @@ button.named { color: var(--text); }
 .reordering, .reordering * { cursor: grabbing !important; user-select: none; }
 th.moving { opacity: .5; }
 th.drop-before { box-shadow: inset 3px 0 var(--accent); } th.drop-after { box-shadow: inset -3px 0 var(--accent); }
+#update-note { padding: 3px 10px; font-size: 13px; font-weight: 400; vertical-align: 2px; border-color: var(--accent); }
 #version { padding: 2px 5px; font-size: 13px; font-weight: 400; color: var(--muted); }
 #set-about p { margin: 0 0 6px; overflow-wrap: anywhere; } #set-about .muted { font-size: 14px; } #set-about .row { align-items: center; margin: 0 0 12px; } #set-about .row p { margin: 0; }
 #set-about .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin: 16px 0; } #set-about .columns strong { display: block; margin-bottom: 4px; }
 #set-about .version { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+#set-about .version > .check { margin-top: 8px; }
 #set-about .version > .row { justify-content: space-between; margin: 0; } #set-about .version > .row strong { font-size: 17px; }
 #set-about .version [role=status]:not(:empty) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); } #set-about .version [role=status] > :last-child { margin-bottom: 0; }
 #set-about h3 { margin: 18px 0 8px; font-size: inherit; }

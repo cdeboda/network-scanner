@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.22.0 - 2026-12-29
+- **New:** "Check when the app starts" under Settings, About shows "Update available" beside the version when there is a newer one. It is off until you turn it on.
+- **New:** An update that is cut off, for example by a power loss, is undone at the next start. This works for updates from this version on.
+- **Changed:** The source on GitHub has a tool that looks for details of your own network before anything is published.
+- **Changed:** "Check for updates" shows what is new in every version since yours, not only the newest.
+- **Changed:** "Didn't answer" shows custom names, and the search there finds them.
+- **Fixed:** After an update, another tab that was still open kept showing the old version. It now loads again when you go to it.
+- **Fixed:** The Columns and Export lists went past the edge of a narrow window.
+- **Fixed:** "What's new" in the update box had a line that was meant for the GitHub page.
+
 ## 1.21.1 - 2026-12-29
 - **Changed:** Settings, About is easier to find your way in. The version and "Check for updates" share one box, the changelog is next to "What's new", and the Getting started button is under Help.
 - **Changed:** The hint beside "Check for updates" is gone.

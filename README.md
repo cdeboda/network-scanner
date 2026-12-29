@@ -136,18 +136,18 @@ Drag a column edge to resize it, or double-click the edge to fit its contents. D
 
 ## Updating
 
-To see if there is a newer version, choose "Check for updates" under Settings, About. It asks GitHub only when you choose it, sends nothing about your network, and shows what is new. This needs internet.
+To see if there is a newer version, choose "Check for updates" under Settings, About. It sends nothing about your network, and shows what is new in every version since yours. This needs internet. The app asks GitHub only when you choose it, unless you turn on "Check when the app starts" there. It then shows "Update available" beside the version when there is one. It never installs anything by itself.
 
 "Install update" then downloads the new version, checks that it arrived intact, backs up your data, replaces the program files and starts the app again. Your data stays as it is. If the new version does not start, the old one is put back. Keep the black window open meanwhile. The app keeps the 5 newest backups it made before an update, and never deletes the ones you made.
 
 Now and then a version also needs a newer Python. The download is then larger, and a new black window opens to finish the update while the old one closes. If it fails, both the old app and the old Python are put back.
 
-If the update is cut off, for example by a power loss, and the app no longer starts, update by hand as below. If that does not help, extract the full zip somewhere else and replace the "app" and "python" folders with the new ones. Your data is not affected.
+If the update is cut off, for example by a power loss, the next start puts the old version back. If the app still does not start, update by hand as below. If that does not help, extract the full zip somewhere else and replace the "app" and "python" folders with the new ones. Your data is not affected.
 
 To update by hand, if the version does not need a newer Python:
 
 1. Quit Network Scanner.
-2. Delete the "app" folder.
+2. Delete the "app" folder, and "update-unfinished.txt" if it is there.
 3. Extract the app-only zip into the same place. Replace the readme, changelog and launcher when Windows asks.
 
 Use the full zip to set up another computer.

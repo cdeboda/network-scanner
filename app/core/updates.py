@@ -7,6 +7,8 @@ one and folders are never renamed, as OneDrive marks folders read-only. If anyth
 When the python folder changes too, it comes from the newest full zip. Windows won't replace a program that runs, so
 the old app and Python are copied to a temporary folder, and that copy finishes the update in a window of its own.
 data is never touched, and in backups only the oldest of the updater's own backups are deleted.
+
+When the swap is cut off, as by a power loss, UNFINISHED stays behind. The launcher then puts the old files back.
 """
 import ctypes
 import glob
@@ -45,6 +47,7 @@ NEVER = ("data", "backups")
 TOP = "Network Scanner/"  # the folder inside the full zip
 PORTS = range(8737, 8757)  # the ones main.py tries
 START_SECONDS = 90
+UNFINISHED = "update-unfinished.txt"  # beside the launcher while files are swapped, with the name of the temporary folder
 NOT_UPDATE = "The download is not a Network Scanner update, so it was not installed."
 OLD = "network-scanner-old-"  # temporary folders with the version that is being replaced
 BACKUP = "_before_update"
@@ -94,7 +97,7 @@ def _ask(url, use):
     raw = _fetch(url, "application/vnd.github+json", MAX_ANSWER, 20)
     try:
         return use(json.loads(raw))
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, LookupError, TypeError, AttributeError):
         raise UpdateError("GitHub's answer could not be read. Try again later.")
 
 
@@ -104,14 +107,19 @@ def _is_source(root):
 
 
 def check(root, version):
-    """The newest release, and whether it is newer than this version. Nothing is downloaded or changed."""
-    def describe(release):
-        newest = _version(release)
-        return {"newest": newest, "newer": _parts(newest) > _parts(version), "date": str(release.get("published_at") or "")[:10],
-                "notes": str(release.get("body") or ""), "page": PAGE % (PROJECT, newest),
+    """The newest release, whether it is newer than this version, and what changed since. Nothing is downloaded or changed."""
+    def describe(releases):
+        found = sorted(((_parts(_version(r)), r) for r in releases if not r.get("prerelease")), key=lambda pair: pair[0], reverse=True)
+        release, newest = found[0][1], _version(found[0][1])
+        newer = [r for parts, r in found if parts > _parts(version)]
+        # Only the list of changes. A release can also say something for people who read it on GitHub.
+        notes = {_version(r): "\n".join(line for line in str(r.get("body") or "").splitlines() if line.startswith("- ")) for r in newer}
+        return {"newest": newest, "newer": bool(newer), "date": str(release.get("published_at") or "")[:10],
+                "notes": "\n".join("## %s\n%s" % item for item in notes.items()) if len(notes) > 1 else notes.get(newest, ""),
+                "versions": len(notes), "page": PAGE % (PROJECT, newest),
                 "canInstall": bool(_sha(release, "app-only")) and not _is_source(root)}
 
-    return _ask(NEWEST, describe)
+    return _ask(RECENT, describe)
 
 
 def _get_zip(version, kind, sha):
@@ -262,8 +270,9 @@ def _start(root, port):
     """Start the app that is in the folder now, in this window. Its process, and the port it answers on or None."""
     process = subprocess.Popen(_command(root, "--no-browser", "--port=%d" % port), cwd=root)
     data, end = os.path.normcase(os.path.join(root, "data")), time.time() + START_SECONDS
+    others = time.time() + 5  # the app gets the same port unless another program took it, and closed ports answer slowly
     while time.time() < end and process.poll() is None:
-        for candidate in [port] + [p for p in PORTS if p != port]:
+        for candidate in [port] + [p for p in PORTS if p != port and time.time() > others]:
             if os.path.normcase(_hello(candidate).get("folder", "")) == data:
                 return process, candidate
         time.sleep(0.3)
@@ -283,10 +292,20 @@ def _tidy(folder):
         pass
 
 
+def _temp():
+    """Where the launcher looks too."""
+    folder = os.environ.get("TEMP", "")
+    return folder if os.name == "nt" and os.path.isdir(folder) else tempfile.gettempdir()
+
+
 def clean():
-    """Delete temporary folders of finished updates. One whose Python still runs stays."""
-    for folder in glob.glob(os.path.join(glob.escape(tempfile.gettempdir()), OLD + "*")):
-        if not os.path.exists(os.path.join(folder, "done")):
+    """Delete temporary folders of finished updates, and very old ones. One whose Python still runs stays."""
+    for folder in glob.glob(os.path.join(glob.escape(_temp()), OLD + "*")):
+        try:
+            finished = os.path.exists(os.path.join(folder, "done")) or time.time() - os.path.getmtime(folder) > 14 * 86400
+        except OSError:
+            continue
+        if not finished:
             continue
         try:
             os.remove(os.path.join(folder, "old", "python", "python.exe"))  # refused while it runs
@@ -312,7 +331,7 @@ def install(root, files, port, show):
     work = None
     try:
         old = _installed(root, files)
-        work = tempfile.mkdtemp(prefix=OLD)
+        work = tempfile.mkdtemp(prefix=OLD, dir=_temp())
         _write(old, os.path.join(work, "old"))  # on disk too, in case this is interrupted
         if any(n.startswith("python/") for n in files):
             _hand_over(root, files, work, port, show)
@@ -387,9 +406,15 @@ def _wait_until_free(path):
             time.sleep(0.2)
 
 
+_held = []  # the open file that says this update is running
+
+
 def _swap(root, files, old, work, port, show):
     """Put the files in place and start the new version. If either fails, the old version goes back."""
     try:
+        # Windows can't delete a file that is open, so the launcher sees that an update is running.
+        _held.append(open(os.path.join(work, "busy"), "wb"))
+        _write({UNFINISHED: os.path.basename(work).encode()}, root)
         _put(files, root)
         process, found = _start(root, port)
         if found is None and process.returncode != 0:  # 0: it started, and was closed right away
@@ -397,7 +422,7 @@ def _swap(root, files, old, work, port, show):
     except Exception as error:
         return _go_back(root, files, old, work, port, show, error)
     _tidy(os.path.join(root, "backups"))
-    return _stay(process, found, work, port, show)
+    return _stay(root, process, found, work, port, show)
 
 
 def _go_back(root, files, old, work, port, show, error):
@@ -408,16 +433,22 @@ def _go_back(root, files, old, work, port, show, error):
             _put(old, root, files.keys() - old.keys())
         except Exception as problem:
             print("The old version could not be put back either: %s.\nIts files are in %s\nYour data was not changed. "
-                  "Extract the full zip from the download page and copy its app and python folders into this one to repair the app."
+                  "Start Network Scanner again to try once more."
                   % (problem, os.path.join(work, "old")), flush=True)
             return 1
     print("The version you had is still installed. Starting it again.", flush=True)
     process, found = _start(root, port)
-    return _stay(process, found, work, port, show)
+    return _stay(root, process, found, work, port, show)
 
 
-def _stay(process, found, work, port, show):
+def _stay(root, process, found, work, port, show):
     """Clean up, and keep this window until the app that runs in it stops."""
+    if _held:
+        try:
+            _patiently(os.remove, os.path.join(root, UNFINISHED))
+        except OSError:
+            pass  # the launcher then puts the old version back at the next start
+        _held.pop().close()
     if work and os.path.exists(os.path.join(work, "plan.json")):
         _write({"done": b""}, work)  # this Python may run from there, so a later start deletes it
     elif work:

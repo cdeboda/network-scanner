@@ -585,13 +585,16 @@ class Web(unittest.TestCase):
     def test_newest(self):
         """Check for updates compares versions as numbers and only ever links to this project."""
         from core import updates
-        self.app.version, old = "1.9.0", self.app.version; self.addCleanup(setattr, self.app, "version", old); ask = lambda: self.call("/api/newest", {})
+        self.app.version, old = "1.9.0", self.app.version; self.addCleanup(setattr, self.app, "version", old); ask = lambda: self.call("/api/newest", {"again": True})
         with mock.patch.object(updates.winhttp, "fetch") as fetch:
             for tag, newer in (("v1.10.0", True), ("v1.9.0", False), ("v1.8.9", False)):
-                fetch.return_value = json.dumps({"tag_name": tag, "body": "- **New:** x", "published_at": "2026-12-28T10:00:00Z", "html_url": "https://example.com/"}).encode()
+                fetch.return_value = json.dumps([{"tag_name": tag, "body": "- **New:** x\r\n\r\nFor GitHub only", "published_at": "2026-12-28T10:00:00Z", "html_url": "https://example.com/"}]).encode()
                 got = json.loads(ask()[1]); self.assertEqual((got["newest"], got["newer"], got["date"]), (tag[1:], newer, "2026-12-28")); self.assertEqual(got["page"], "https://github.com/cdeboda/network-scanner/releases/tag/" + tag)
             self.assertNotIn("1.9.0", str(fetch.call_args))
-            for bad in (b"<html>", b"[]", b"null", b"{}", b'{"tag_name": null}', b'{"tag_name": "v1.2.3/../x"}'): fetch.return_value = bad; self.assertEqual(ask()[0], 400)
+            fetch.return_value = json.dumps([{"tag_name": "v" + v, "body": "- %s\n\nx" % v, "prerelease": v == "3.0.0"} for v in ("1.9.1", "1.8.0", "2.0.0", "1.10.0", "3.0.0")]).encode(); got = json.loads(ask()[1])
+            self.assertEqual((got["newest"], got["versions"], got["notes"]), ("2.0.0", 3, "## 2.0.0\n- 2.0.0\n## 1.10.0\n- 1.10.0\n## 1.9.1\n- 1.9.1"))
+            count = fetch.call_count; self.assertEqual(json.loads(self.call("/api/newest", {})[1]), got); self.assertEqual(fetch.call_count, count)  # the check at the start asks once
+            for bad in (b"<html>", b"[]", b"null", b"{}", b'[{"tag_name": null}]', b'[{"tag_name": "v1.2.3/../x"}]'): fetch.return_value = bad; self.assertEqual(ask()[0], 400)
             for error in (OSError("x"), updates.winhttp.NotTrusted("x"), urllib.error.HTTPError("u", 403, "", None, None), urllib.error.HTTPError("u", 500, "", None, None)): fetch.side_effect = error; self.assertEqual(ask()[0], 400)
     def test_devices_export(self):
         r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
@@ -652,7 +655,7 @@ class Web(unittest.TestCase):
         for sent, kept in ((700.6, 700), (5, 480), (99999, 4000), (0, 0), ("tall", 0), (None, 0)):
             self.assertEqual(json.loads(self.call("/api/settings", {"settingsHeight": sent})[1])["settingsHeight"], kept)
         got = json.loads(self.call("/api/settings", {"columnOrder": {"hosts": ["mac", "ip", "mac", 5], "y": 3}})[1]); self.assertEqual(got["columnOrder"], {"hosts": ["mac", "ip", "5"]})
-        self.assertIs(json.loads(self.call("/api/settings", {"compactDevices": 1})[1])["compactDevices"], True); self.call("/api/settings", {"compactDevices": False})
+        self.assertIs(json.loads(self.call("/api/settings", {"compactDevices": 1})[1])["compactDevices"], True); self.assertIs(json.loads(self.call("/api/state")[1])["settings"]["checkUpdates"], False); self.call("/api/settings", {"compactDevices": False})
         self.assertIs(json.loads(self.call("/api/settings", {"hideRandom": 1})[1])["hideRandom"], True); self.call("/api/settings", {"hideRandom": False})
         self.assertEqual(json.loads(self.call("/api/settings", {"columnOrder": None})[1])["columnOrder"], {})
     def test_store(self):
@@ -721,10 +724,17 @@ class Update(unittest.TestCase):
         said, code = self.install({**self.new, "app/main.py": b"raise SystemExit(3)", "extra/new.txt": b"x"}); self.assertEqual(([s.get("version") for s in said], code), ([None, "1.0.0"], 0)); self.assertEqual(self.now(), self.old)
         real = self.u._write
         def broken(files, root):
+            if root == self.root: marks.append(self.u.UNFINISHED in files or os.path.exists(os.path.join(root, self.u.UNFINISHED)))
             if root == self.root and files.get("app/VERSION.txt") == self.new["app/VERSION.txt"]: real(dict(list(files.items())[:1]), root); raise PermissionError("in use")
             real(files, root)
+        marks = []
         with mock.patch.object(self.u, "_write", broken): said, code = self.install(self.new)
         self.assertEqual(([s["version"] for s in said], code), (["1.0.0"], 0)); self.assertEqual(self.now(), self.old)
+        self.assertGreater(len(marks), 2); self.assertTrue(all(marks))  # every change to the folder happens while the launcher could undo it
+    def test_launcher(self):
+        """The launcher knows the names that the updater uses."""
+        with open(os.path.join(self.ROOT, "Network Scanner.bat")) as f: text = f.read()
+        self.assertIn('if exist "%s"' % self.u.UNFINISHED, text); self.assertIn("\\busy", text); self.assertIn("\\old\\app", text); self.assertTrue(text.isascii())
     @unittest.skipIf(os.name == "nt", "needs a real Python in the pretend install, so tools/update_check.py does this on Windows")
     def test_hand_over(self):
         """With a newer Python, a copy of the old version finishes the update, or puts app and python back together."""
@@ -737,6 +747,7 @@ class Update(unittest.TestCase):
                 end = time.time() + 60; said = {}
                 while said.get("version") != version and time.time() < end:
                     time.sleep(0.2); port, said = next(((p, h) for p, h in ((p, self.u._hello(p)) for p in self.u.PORTS) if h.get("folder") == os.path.join(self.root, "data")), (0, {}))
+                while os.path.exists(os.path.join(self.root, self.u.UNFINISHED)) and time.time() < end: time.sleep(0.1)  # it goes just after the app answers
                 self.assertEqual((said.get("version"), self.now()), (version, after))
                 urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/api/quit" % port, b"{}", {"X-Network-Scanner": "1"})).read()
                 while not all(os.path.exists(os.path.join(temp, x, "done")) for x in os.listdir(temp)) and time.time() < end: time.sleep(0.2)

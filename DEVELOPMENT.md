@@ -14,6 +14,7 @@ For what the app does and how to use it, see [README.md](README.md). For what ch
 | `tools/python-package.json` | The Python version, its SHA-256 and the parts left out, for both `build.py` and `Setup.bat` |
 | `app/PYTHON.txt` | A mark for the `python` folder that goes with this version. When it changes, "Install update" also replaces `python`, from the newest full zip. `build.py` says what it must be |
 | `tools/check_release.py` | Checks the zips before a release and writes its notes |
+| `tools/check_private.py` | Looks for details of your own network in the source, new commits and zips. Prints counts and places only |
 | `tools/browser_check.py` | Opens the screens you name in a hidden browser, on a copy of a data folder |
 | `tools/update_check.py` | Tries "Install update" on a pretend install on Windows, with updates that work and that fail |
 | `tools/install.py` | Tries a release on a copy of the data, then backs up the data and installs it |
@@ -56,6 +57,15 @@ A patch gets only the app-only zip, unless Python, the libraries or the build sc
 
 "Install update" in the app needs the app-only zip on every release, and a full zip on each release that changes Python, both with these names.
 `check_release.py` stops if a zip holds anything but the app's files in Git and the Python package.
+
+The repository is public, so before every push, and with the zips before a release:
+
+```
+python -I tools/check_private.py --data "<Network Scanner folder>/data" [--excel <your list>] [--allowed <file>] [out/<zips>]
+```
+
+It compares MAC and IP addresses, hostnames, device names, notes and serial numbers from your data with what would be published.
+For a device with a common name, put that name in a text file outside the repository and give it with `--allowed`.
 
 To try the zips on a copy of the data before the release, and to install them after it:
 

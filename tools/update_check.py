@@ -1,12 +1,14 @@
 """Try "Install update" on a pretend install, on Windows. Standard library only. Nothing goes online.
 
-    python tools/update_check.py --zip FULL_ZIP
+    python tools/update_check.py --zip FULL_ZIP [--jobs 4]
 
 FULL_ZIP is the full zip made by build.py. It is extracted to a temporary folder with an empty data folder, and
 started with the launcher. In that copy only, the function that asks GitHub reads made-up releases from a folder
 instead. Every case starts from a fresh copy, and checks which version runs and every file afterwards.
+Several run side by side. --jobs 1 runs them one by one, which helps to find out why one fails.
 """
 import argparse
+import concurrent.futures
 import hashlib
 import io
 import json
@@ -22,11 +24,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from install import PORTS, TOP, Failed, ask, hello, need, patiently, read_folder, same_folder, temporary, version_of, write_files
 
 NEXT = "99.0.0"
+UNFINISHED = "update-unfinished.txt"
 PRETEND = '''
 
 def _fetch(url, kind, limit, seconds):  # added by tools/update_check.py, in this copy only
     with open(os.path.join(%r, url.split("/")[-1]), "rb") as handle:
         return handle.read(limit)
+'''
+
+
+CUT = '''
+
+_whole = _put
+
+
+def _put(files, root, remove=()):  # added by tools/update_check.py: stops halfway, like a power loss
+    if files["app/VERSION.txt"].startswith(b"99."):
+        _write(dict(list(files.items())[::2]), root)
+        os._exit(9)
+    _whole(files, root, remove)
 '''
 
 
@@ -50,10 +66,26 @@ def publish(folder, files, damaged=False):
 
 
 def address_of(install):
-    for port in PORTS:
-        if same_folder(hello(port, 0.2).get("folder", ""), install / "data"):
-            return "http://127.0.0.1:%d/" % port
-    return None
+    with concurrent.futures.ThreadPoolExecutor(len(PORTS)) as pool:  # Windows is slow to say that a port is closed
+        answers = list(pool.map(lambda port: hello(port, 0.2), PORTS))
+    return next(("http://127.0.0.1:%d/" % port for port, answer in zip(PORTS, answers)
+                 if same_folder(answer.get("folder", ""), install / "data")), None)
+
+
+def launch(install):
+    return subprocess.Popen([str(install / "Network Scanner.bat"), "--no-browser"], cwd=install, creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+def cut_off(install):
+    """Whether the updater stopped halfway: its mark is there, and it no longer holds its file open."""
+    mark = install / UNFINISHED
+    if not mark.exists():
+        return False
+    try:
+        (Path(tempfile.gettempdir()) / mark.read_text() / "busy").unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
 
 
 def wait_for(find, seconds, message):
@@ -70,17 +102,17 @@ def program_files(install):
     return {n: c for n, c in read_folder(install).items() if not n.startswith(("data/", "backups/")) and "__pycache__" not in n}
 
 
-def case(name, files, change, version, damaged=False, hold=None):
+def case(name, files, change, version, damaged=False, hold=None, cut=False):
     """Install the release that change() makes, then compare. version is the one that must run afterwards."""
     with temporary() as folder:
         install, web = folder / "Network Scanner", folder / "web"
-        old = {**files, "app/core/updates.py": files["app/core/updates.py"] + (PRETEND % str(web)).encode(), "app/dropped.py": b"x"}
+        old = {**files, "app/core/updates.py": files["app/core/updates.py"] + (PRETEND % str(web) + CUT * cut).encode(), "app/dropped.py": b"x"}
         new = {**files, "app/VERSION.txt": (NEXT + "\r\n2099-01-01\r\n").encode(), **change}
         write_files(old, install)
         (install / "data").mkdir()
         write_files({"mine.txt": b"mine"}, install)
         publish(web, new, damaged)
-        subprocess.Popen([str(install / "Network Scanner.bat"), "--no-browser"], cwd=install, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        window = launch(install)
         address = wait_for(lambda: address_of(install), 60, "The pretend install didn't start")
         try:
             ask(address, "api/settings", b'{"theme": "dark"}')
@@ -95,6 +127,13 @@ def case(name, files, change, version, damaged=False, hold=None):
                 except urllib.error.HTTPError as error:
                     need(damaged and error.code == 400, "The update was refused: %s" % error.read().decode("utf-8", "replace"))
 
+                if cut:
+                    wait_for(lambda: cut_off(install), 90, "The update wasn't cut off")
+                    if window.poll() is None:  # it waits for a key, as after a real error
+                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(window.pid)], capture_output=True)
+                    need(program_files(install) != old, "Nothing was replaced before the cut")
+                    launch(install)
+
                 def again():
                     now = address_of(install)
                     return now and (damaged or hello(int(now.rsplit(":", 1)[1].strip("/"))).get("started") != before) and now
@@ -104,6 +143,7 @@ def case(name, files, change, version, damaged=False, hold=None):
                 if held:
                     held.close()
             need(json.loads(ask(address, "api/state"))["version"] == version, "The wrong version runs")
+            wait_for(lambda: not (install / UNFINISHED).exists(), 20, "The mark of an unfinished update is still there")
             need(json.loads(ask(address, "api/settings", b"{}"))["theme"] == "dark", "The data changed")
             want = dict(new) if version == NEXT else dict(old)
             want["mine.txt"] = b"mine"
@@ -129,6 +169,7 @@ def leftovers():
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--zip", type=Path, required=True, help="the full zip")
+    options.add_argument("--jobs", type=int, default=4, help="how many cases run side by side")
     chosen = options.parse_args()
     need(sys.platform == "win32", "This needs Windows")
     with zipfile.ZipFile(chosen.zip) as archive:
@@ -143,14 +184,22 @@ def main():
              ("a version with a newer Python that doesn't start is undone", {**python, **broken}, now, {}),
              ("a Python that doesn't work is undone", {**python, "python/python.exe": b"not a program"}, now, {}),
              ("a file that can't be deleted undoes the update", {}, now, {"hold": "app/dropped.py"}),
-             ("a file that can't be deleted undoes the update with a newer Python", python, now, {"hold": "app/dropped.py"}))
-    before, failed = leftovers(), 0
-    for name, change, version, more in cases:
+             ("a file that can't be deleted undoes the update with a newer Python", python, now, {"hold": "app/dropped.py"}),
+             ("an update that is cut off is undone at the next start", {}, now, {"cut": True}),
+             ("an update with a newer Python that is cut off is undone at the next start", python, now, {"cut": True}))
+    before = leftovers()
+
+    def run(one):
+        name, change, version, more = one
         try:
             case(name, files, change, version, **more)
+            return 0
         except (Failed, OSError, ValueError, KeyError) as error:
-            failed += 1
             print("FAILED: %s: %s" % (name, error), flush=True)
+            return 1
+
+    with concurrent.futures.ThreadPoolExecutor(chosen.jobs) as pool:
+        failed = sum(pool.map(run, cases))
     left = [p for p in leftovers() - before if not (p / "done").exists()]
     need(not left, "%d temporary folders were left without a mark to delete them" % len(left))
     print("%d of %d cases passed, with %d program files compared each time" % (len(cases) - failed, len(cases), len(files)))

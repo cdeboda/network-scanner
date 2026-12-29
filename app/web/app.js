@@ -661,15 +661,16 @@ function drawChanges(hosts, gone) {
   if (at) $$("button", box).find(b => b.dataset.change === at)?.focus({ preventScroll: true });
 }
 function drawGone(gone, words) {
-  const box = $("#gone"), rows = gone.filter(h => { const text = [h.ip, h.mac, h.hostname, h.model, h.vendor, h.type].join(" ").toLowerCase(); return words.every(w => text.includes(w)); });
+  const box = $("#gone"), rows = gone.filter(h => { const text = [h.ip, h.myName, h.mac, h.hostname, h.model, h.vendor, h.type].join(" ").toLowerCase(); return words.every(w => text.includes(w)); });
+  const named = gone.some(h => h.myName);  // no empty column for someone who names nothing
   box.hidden = !showGone; $("#hosts").parentElement.hidden = showGone;
   $("#columns").hidden = showGone;
   if (!showGone) return box.replaceChildren();
   $("#empty").hidden = true; $("#hosts-picks").hidden = true;
   box.replaceChildren(el("p", { class: "muted" }, "In the last scan, but no answer this time. They may be off or unplugged."),
     rows.length ? el("div", { class: "table-wrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["IP address", "MAC address", "Manufacturer", "Model", "Hostname", "Device type"].map(t => el("th", {}, t)))),
-      el("tbody", {}, rows.map(h => el("tr", {}, el("td", { class: "num" }, copyable(h.ip)), el("td", { class: "num" }, h.mac ? copyable(h.mac) : ""), ...[h.vendor, h.model, h.hostname, h.type].map(t => el("td", { class: "long" }, t || ""))))))) : el("p", { class: "empty" }, "No devices match this search."));
+      el("thead", {}, el("tr", {}, ["IP address", named && "Custom name", "MAC address", "Manufacturer", "Model", "Hostname", "Device type"].filter(Boolean).map(t => el("th", {}, t)))),
+      el("tbody", {}, rows.map(h => el("tr", {}, el("td", { class: "num" }, copyable(h.ip)), named ? el("td", { class: "long" }, h.myName || "") : null, el("td", { class: "num" }, h.mac ? copyable(h.mac) : ""), ...[h.vendor, h.model, h.hostname, h.type].map(t => el("td", { class: "long" }, t || ""))))))) : el("p", { class: "empty" }, "No devices match this search."));
 }
 function drawColumns() {
   $("#columns > div").replaceChildren(...ordered("hosts", COLUMNS).map(([key, label]) => el("label", { class: "check" },
@@ -740,6 +741,17 @@ function cell(h, key) {
 }
 $("#search").oninput = drawResults;
 $("#to-compare").onclick = () => { compareId = scan.id; openTab("compare"); };
+// A list that opens past the right edge of a narrow window moves back inside. "toggle" does not bubble, so it is caught on the way down.
+document.addEventListener("toggle", e => {
+  if (!e.target.open || !e.target.matches?.("details.menu")) return;
+  const list = $(":scope > div", e.target);
+  list.style.translate = "";
+  requestAnimationFrame(() => {
+    const at = list.getBoundingClientRect(), over = at.right - document.documentElement.getBoundingClientRect().right + 8;
+    const move = at.left < 8 ? 8 - at.left : over > 0 ? -Math.min(over, at.left - 8) : 0;
+    if (move) list.style.translate = `${move * list.offsetWidth / at.width}px`;
+  });
+}, true);
 document.addEventListener("click", e => $$("details.menu[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest("a")) d.open = false; }));
 
 /* ---------- one device ---------- */
@@ -1463,7 +1475,25 @@ function formatted(text) {
   }
   return out;
 }
-let installing = false;
+let installing = false, release = null;  // what GitHub said about updates since the page was opened
+// Only when "Check when the app starts" is on. Without internet nothing is said, as nobody asked.
+async function checkAtStart() {
+  if (!S.settings.checkUpdates) return;
+  try { release = await api("/api/newest", {}); } catch { return; }
+  $("#update-note").hidden = !release.newer;
+}
+$("#update-note").onclick = () => goSettings("about");
+// Another tab may have updated the app. This page then belongs to the old version, so it is loaded again.
+async function sameVersion() {
+  if (installing || tabName === APP || document.hidden) return;
+  let now;
+  try { now = await api("/api/hello"); } catch { return; }
+  if (installing || now.version === S.version) return;
+  if (unsaved().length || $("#device")?.open) return say(`The app is now version ${now.version}. Save your changes, then reload this page.`, "error");
+  location.reload();
+}
+window.addEventListener("focus", sameVersion);
+document.addEventListener("visibilitychange", sameVersion);
 async function installUpdate(n) {
   if (installing) return;
   if (scan?.state === "running") return say("Wait until the scan is finished, then install the update.", "error");
@@ -1501,16 +1531,20 @@ async function drawAbout() {
     `Saved: ${plural(S.scans.length, "scan")}, ${plural(Object.keys(S.profiles).length, "profile")}`, ...versions];
   const file = (title, text) => text && el("details", {}, el("summary", {}, title), el("div", { class: "file", tabindex: 0 }, ...formatted(text)));
   const newest = el("div", { role: "status" });
+  const showNewest = n => {
+    if (!n.newer) return newest.replaceChildren(small(n.newest === S.version ? "You have the newest version." : `You have ${S.version}. The newest release is ${n.newest}.`));
+    fill(newest, el("p", {}, el("strong", {}, `Network Scanner ${n.newest} is available`), n.date && ` \u00b7 released ${day(n.date)}`),
+      n.notes.trim() && el("details", {}, el("summary", {}, `What's new ${n.versions > 1 ? "since" : "in"} ${n.versions > 1 ? S.version : n.newest}`), ...formatted(n.notes)),
+      el("div", { class: "row" }, n.canInstall && el("button", { type: "button", class: "primary", onclick: tryDo(() => installUpdate(n)) }, "Install update"),
+        el("a", { href: n.page, target: "_blank", rel: "noreferrer noopener" }, "Open the download page")),
+      !n.canInstall && small("This one can't be installed from here. The steps are under \"Updating\" in the readme below."));
+  };
   const check = el("button", { type: "button", onclick: tryDo(async () => {
     check.disabled = true; check.textContent = "Checking"; newest.replaceChildren();
     try {
-      const n = await api("/api/newest", {});
-      if (!n.newer) return newest.replaceChildren(small(n.newest === S.version ? "You have the newest version." : `You have ${S.version}. The newest release is ${n.newest}.`));
-      fill(newest, el("p", {}, el("strong", {}, `Network Scanner ${n.newest} is available`), n.date && ` \u00b7 released ${day(n.date)}`),
-        n.notes.trim() && el("details", {}, el("summary", {}, `What's new in ${n.newest}`), ...formatted(n.notes)),
-        el("div", { class: "row" }, n.canInstall && el("button", { type: "button", class: "primary", onclick: tryDo(() => installUpdate(n)) }, "Install update"),
-          el("a", { href: n.page, target: "_blank", rel: "noreferrer noopener" }, "Open the download page")),
-        !n.canInstall && small("This one can't be installed from here. The steps are under \"Updating\" in the readme below."));
+      release = await api("/api/newest", { again: true });
+      $("#update-note").hidden = !release.newer;
+      showNewest(release);
     } catch (e) { newest.replaceChildren(small(e.message)); }
     finally { check.disabled = false; check.textContent = "Check for updates"; }
   }) }, "Check for updates");
@@ -1518,7 +1552,10 @@ async function drawAbout() {
   fill(box, el("h2", {}, "About"),
     small("Finds the devices on a network and shows what they are. It runs only on this computer, and nothing about your devices is ever sent anywhere."),
     el("div", { class: "version" },
-      el("div", { class: "row" }, el("div", {}, el("strong", {}, `Network Scanner ${S.version}`), built && small(built)), check), newest),
+      el("div", { class: "row" }, el("div", {}, el("strong", {}, `Network Scanner ${S.version}`), built && small(built)), check),
+      el("label", { class: "check" }, el("input", { type: "checkbox", checked: S.settings.checkUpdates, onchange: tryDo(async e => {
+        S.settings = await api("/api/settings", { checkUpdates: e.target.checked });
+      }) }), "Check when the app starts"), newest),
     current && el("details", {}, el("summary", {}, `What's new in ${S.version}`), ...formatted(changes)),
     file("Changelog", about.changelog),
     el("div", { class: "columns" },
@@ -1532,6 +1569,7 @@ async function drawAbout() {
       openTab("scan"); await closeSettings();
     }) }, "Show the Getting started steps"),
     file("Readme", about.readme));
+  if (release?.newer) showNewest(release);
 }
 let editing = "";  // the profile being edited in Profiles and in Profile rules, which need not be the one in use
 let ownRules = () => [];  // the rules on screen in Profile rules
@@ -1826,6 +1864,7 @@ tryDo(async () => {
     if (wanted) wanted === got ? say(`Version ${got} is installed.`) : say(`Version ${wanted} could not be installed, so ${got} was put back. The black window says why.`, "error");
   } catch { }
   if (S.damaged.length) say(`The file with your ${S.damaged.join(" and ")} was damaged, so the app started without it. The damaged file is still in the data folder, with ".damaged" after its name. To get the information back, restore a backup under Settings, Backup.`, "error");
+  checkAtStart();
   if (S.live) follow(S.live);
   else if (S.scans[0]) await openScan(S.scans[0].id);
 })();
