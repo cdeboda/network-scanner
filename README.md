@@ -116,7 +116,7 @@ Open Settings with the cog at the top right. Each section has its own Save butto
 - **Global rules:** Your own device rules for every profile. A profile's own rules are checked first, then these, then the built-in ones.
 - **Built-in rules:** Every device type the app can name and what it looks for. You can change the name of a type. To look for different text, add your own rule under Profile rules or Global rules.
 - **Manufacturers:** "Check for updates" downloads the latest IEEE list and shows what would be added, renamed or removed, and which of your devices would change. Nothing changes until you choose Apply, and "Undo last update" goes back. This needs internet. Your MAC addresses are never sent anywhere. Your own corrections are kept separately and always win.
-- **Appearance:** Light, Dark or Use system setting, a theme color, and a text size for the whole app.
+- **Appearance:** Light, Dark or Use system setting, a theme color (Teal, Blue, Green, Purple, Rose or Slate), and a text size for the whole app.
 - **Backup:** "Back up now" saves everything in the data folder as one zip file in the backups folder, and lists the backups you have. "Restore" goes back to one, after backing up your current data. "Restore from a file" is for a backup from somewhere else, such as another computer. Download important backups to another drive.
 - **About:** The version and what is new in it, "Check for updates" and "Install update", where your files are, this readme and the full changelog. The version number beside the app's name opens it too.
 

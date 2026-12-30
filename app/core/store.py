@@ -17,8 +17,9 @@ LABELS = {"workers": "Addresses checked at once", "pingTimeout": "Ping wait", "p
 NUMBERS = {"workers": (1, 256), "pingTimeout": (100, 10000), "pingAttempts": (1, 5),
            "tcpTimeout": (100, 10000), "fallbackTimeout": (50, 5000), "webTimeout": (500, 20000)}
 # Settings > Appearance. The first of each is used for a value the app doesn't know.
-LOOKS = {"theme": ("system", "light", "dark"), "themeColor": ("default", "blue", "green", "purple", "orange", "gray"),
+LOOKS = {"theme": ("system", "light", "dark"), "themeColor": ("default", "blue", "green", "purple", "rose", "slate"),
          "textSize": ("default", "small", "large", "xlarge")}
+OLD_COLORS = {"orange": "rose", "gray": "slate"}  # saved before 1.22.1, also in older backups
 CHOICES = dict(LOOKS, gettingStarted=("auto", "show", "hide"))
 # Choices that fill in the numbers above and the extra check of silent addresses. "normal" is whatever defaults/settings.json says.
 SPEEDS = {
@@ -97,6 +98,8 @@ class Store:
     def settings(self):
         merged = read_json(os.path.join(self.defaults, "settings.json"))
         merged.update(read_json(os.path.join(self.data, "settings.json"), {}))
+        color = merged.get("themeColor")
+        if isinstance(color, str): merged["themeColor"] = OLD_COLORS.get(color, color)
         return merged
 
     def scan_defaults(self):

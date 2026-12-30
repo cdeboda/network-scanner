@@ -14,13 +14,15 @@
 }
 /* theme colors: data-color is on the page, and on each dot in Settings > Appearance */
 [data-color=blue] { --accent: #1a62d6; } :root[data-theme=dark][data-color=blue], :root[data-theme=dark] [data-color=blue] { --accent: #6aa1ff; }
-[data-color=green] { --accent: #17732f; } :root[data-theme=dark][data-color=green], :root[data-theme=dark] [data-color=green] { --accent: #3fb950; }
+[data-color=green] { --accent: #3b761b; } :root[data-theme=dark][data-color=green], :root[data-theme=dark] [data-color=green] { --accent: #8ccf6a; }
 [data-color=purple] { --accent: #7c4dcc; } :root[data-theme=dark][data-color=purple], :root[data-theme=dark] [data-color=purple] { --accent: #b094f5; }
-[data-color=orange] { --accent: #b04c08; } :root[data-theme=dark][data-color=orange], :root[data-theme=dark] [data-color=orange] { --accent: #f0883e; }
-[data-color=gray] { --accent: #57606a; } :root[data-theme=dark][data-color=gray], :root[data-theme=dark] [data-color=gray] { --accent: #9aa4ae; }
+[data-color=rose] { --accent: #b4235f; } :root[data-theme=dark][data-color=rose], :root[data-theme=dark] [data-color=rose] { --accent: #f58fb4; }
+[data-color=slate] { --accent: #475569; } :root[data-theme=dark][data-color=slate], :root[data-theme=dark] [data-color=slate] { --accent: #a7b4c6; }
 .dot[data-color=default] { --accent: #0b5c6b; } :root[data-theme=dark] .dot[data-color=default] { --accent: #6cc5d4; }
 :root:not([data-color=default]) { --soft: color-mix(in srgb, var(--accent) 12%, var(--card)); --row: color-mix(in srgb, var(--accent) 4%, var(--card)); }
 :root[data-theme=dark]:not([data-color=default]) { --accent-text: #0b1214; --soft: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+:root:not([data-color=default]) { --bg: color-mix(in srgb, var(--accent) 5%, #f7f8f9); --line: color-mix(in srgb, var(--accent) 13%, #dcdfe2); }
+:root[data-theme=dark]:not([data-color=default]) { --bg: color-mix(in srgb, var(--accent) 5%, #101316); --card: color-mix(in srgb, var(--accent) 6%, #181c20); --line: color-mix(in srgb, var(--accent) 16%, #2b3136); }
 :root { accent-color: var(--accent); zoom: var(--scale, 1); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

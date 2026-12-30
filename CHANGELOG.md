@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.22.1 - 2026-12-29
+- **Changed:** New theme colors: Rose replaces Orange, Slate replaces Gray, and Green has a clearer shade. A saved Orange or Gray changes to the new one by itself.
+- **Changed:** The page background and lines follow the theme color. They had a slight teal tint with every color.
+- **Changed:** The theme color "Default" is now named "Teal". It is still the one you start with.
+
 ## 1.22.0 - 2026-12-29
 - **New:** "Check when the app starts" under Settings, About shows "Update available" beside the version when there is a newer one. It is off until you turn it on.
 - **New:** An update that is cut off, for example by a power loss, is undone at the next start. This works for updates from this version on.

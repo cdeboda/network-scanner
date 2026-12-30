@@ -1410,7 +1410,7 @@ function drawLook() {
   show();
   fill($("#set-look"), el("h2", {}, "Appearance"), el("p", { class: "muted" }, "Changes apply right away and are kept when the app is updated."),
     group("Theme", pick("theme", "choice", [["system", "Use system setting"], ["light", "Light"], ["dark", "Dark"]])),
-    group("Theme color", pick("themeColor", "color", [["default", "Default", true], ["blue", "Blue", true], ["green", "Green", true], ["purple", "Purple", true], ["orange", "Orange", true], ["gray", "Gray", true]]), true),
+    group("Theme color", pick("themeColor", "color", [["default", "Teal", true], ["blue", "Blue", true], ["green", "Green", true], ["purple", "Purple", true], ["rose", "Rose", true], ["slate", "Slate", true]]), true),
     panel("Text size", el("div", { class: "sizes" }, slider, names)));
 }
 const fileSize = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`;

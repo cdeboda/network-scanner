@@ -648,7 +648,11 @@ class Web(unittest.TestCase):
         self.assertEqual(self.call("/api/settings", {"theme": "dark"})[0], 200); self.assertIn(b'data-choice="dark"', page())
         self.assertIn(b'data-color="default" data-size="default"', page()); self.assertEqual([self.call("/api/settings", x)[0] for x in ({"themeColor": '"><script>'}, {"textSize": 3}, {"themeColor": "blue", "textSize": "xlarge"})], [400, 400, 200])
         self.assertEqual([self.call("/api/settings", {"gettingStarted": x})[0] for x in ("no", "hide", "auto")], [400, 200, 200])
-        self.assertIn(b'data-choice="dark" data-color="blue" data-size="xlarge"', page()); self.call("/api/settings", {"themeColor": "default", "textSize": "default"})
+        self.assertIn(b'data-choice="dark" data-color="blue" data-size="xlarge"', page())
+        path = os.path.join(self.app.store.data, "settings.json"); now = json.load(open(path))
+        for saved, shown in (("orange", "rose"), ("gray", "slate"), ("nothing", "default"), (["x"], "default")):  # a color from an older version or a backup
+            json.dump(dict(now, themeColor=saved), open(path, "w")); self.assertIn(b'data-color="%s"' % shown.encode(), page())
+        json.dump(now, open(path, "w")); self.call("/api/settings", {"themeColor": "default", "textSize": "default"})
         self.assertEqual(json.loads(self.call("/api/settings", {"typeNames": {"printer": "  My  printer ", "x": " "}})[1])["typeNames"], {"printer": "My printer"}); self.call("/api/settings", {"typeNames": {}})
         got = json.loads(self.call("/api/settings", {"columnWidths": {"hosts": {"ip": 5, "mac": 200.4, "x": "bad"}, "y": 3}})[1])
         self.assertEqual(got["columnWidths"], {"hosts": {"ip": 40, "mac": 200}}); self.assertEqual(json.loads(self.call("/api/settings", {"columnWidths": None})[1])["columnWidths"], {})
