@@ -268,10 +268,16 @@ th .filter:hover { background: var(--card); } th .filter.on { background: var(--
 
 /* Pinned to the top of the window. pin() in app.js works out the heights. Each one reaches 1px under the one above, so no row shows between them. */
 html { scroll-padding-top: calc(var(--pinned, 0px) + 44px); }
-#top *, #progress *, .pins thead * { scroll-margin-top: calc(-44px - var(--pinned, 0px)); }  /* already in view, so moving to one of these must not scroll the page */
+#top *, #progress *, .held > .title *, .held > .chips *, .held > .toolbar *, .pins thead * { scroll-margin-top: calc(-44px - var(--pinned, 0px)); }  /* already in view, so moving to one of these must not scroll the page */
 :root:not(.small) #top { position: sticky; top: 0; z-index: 8; }
 :root:not(.small) #progress { position: sticky; top: calc(var(--bar, 0px) - 1px); z-index: 7; }
 #progress.stuck { background: var(--card); box-shadow: 0 1px var(--line); }
+/* A scan's title, change buttons and search row. Padding instead of margins, so no row shows between them. */
+#results > .title, #results > .chips, #results > .toolbar { margin: 0; background: var(--bg); }
+#results > .title { padding: 6px 0 2px; } #results > .chips { padding: 6px 0; } #results > .toolbar { padding: 6px 0 10px; }
+.held > .title, .held > .chips { position: sticky; z-index: 4; }
+.held > .toolbar { position: sticky; z-index: 5; }  /* its menus open over the column headings */
+.held .menu > div { max-height: calc(100vh / var(--scale, 1) - var(--pinned, 0px) - 16px); overflow-y: auto; }
 .pins:not(.wide) { overflow: clip; }
 .pins thead { position: relative; z-index: 3; }
 .pins:not(.wide) thead { position: sticky; top: calc(var(--pinned, 0px) - 1px); }

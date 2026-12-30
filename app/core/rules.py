@@ -157,6 +157,12 @@ def drop_program_names(host):
             host[field] = ""
 
 
+def nest_serial(host):
+    """The serial number of a Nest thermostat or smoke alarm, which uses it as its name on the network."""
+    name = (host.get("hostname") or "").split(".")[0].upper()
+    return name if re.search(r"\b(Google|Nest Labs)\b", host.get("vendor") or "", re.I) and re.fullmatch(r"\d\dAA\d\d[0-9A-Z]{10}", name) else ""
+
+
 def model_from(host):
     """Pick a model name when the device states one plainly."""
     if host.get("pjModel") or host.get("upnpModel"):
@@ -166,5 +172,10 @@ def model_from(host):
         found = re.match(r"((?:HP|Brother|Canon|EPSON|Lexmark|Xerox|RICOH|KONICA|Kyocera|Samsung)\b.*?\d.*?)\s*(?:[\[(][0-9A-F]{6}[\])])?$", host.get("announced") or "", re.I)
         if found:
             return found.group(1)
+    # Business network equipment of TP-Link uses its model as its name, often with the MAC address: "EAP670-0A-14-22-0A-0A-01".
+    if re.search(r"\bTP-?Link\b", host.get("vendor") or "", re.I):
+        name = re.sub(r"[-_]([0-9A-F]{2}[-_]?){5}[0-9A-F]{2}$", "", (host.get("hostname") or "").split(".")[0], flags=re.I).upper()
+        if re.fullmatch(r"TL-[A-Z]{1,3}\d{2,5}[A-Z]{0,4}|(EAP|ER|OC)\d{3,4}[A-Z]{0,2}([-_](HD|OUTDOOR|WALL|EXTENDER))?", name):
+            return name if name.startswith("TL-") else re.sub("[-_]", " ", name)
     found = re.search(r"Extron Electronics,\s*([^,]{2,60}),", host.get("banner") or "", re.I)
     return found.group(1).strip() if found else ""

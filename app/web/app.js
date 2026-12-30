@@ -367,16 +367,20 @@ async function openScan(id, quiet) {
 }
 
 /* ---------- pinned to the top ---------- */
-/* The top bar with its message, the progress of a running scan, and the column headings of the Scan and Devices tables
-   stay in view. The style sheet does the pinning, below what is already pinned. A table wider than the page scrolls
+/* The top bar with its message, the progress of a running scan, the title, change buttons and search row of a scan, and
+   the column headings of the Scan and Devices tables stay in view. The style sheet does the pinning, below what is already pinned. A table wider than the page scrolls
    sideways in its own box, where headings can't be pinned that way, so those are moved along here. */
 function pin() {
   const top = $("#top"), progress = $("#progress");
   if (!top) return;  // the app was stopped
   const height = node => node.getBoundingClientRect().height;
   const small = height($("header")) > innerHeight / 5;  // leaves the room to the list, and pins only the headings
-  const bar = small ? 0 : height(top), all = bar + (small || progress.hidden ? 0 : height(progress) - 1);
-  root.classList.toggle("small", small);
+  const bar = small ? 0 : height(top), above = bar + (small || progress.hidden ? 0 : height(progress) - 1);
+  // The title, change buttons and search row of a scan, each below the one before. On a low window they scroll away.
+  const rows = [".title", "#changes", ".toolbar"].map(s => $("#results " + s)), tall = rows.map(r => Math.max(0, height(r) - 1));
+  const held = !small && above + tall[0] + tall[1] + tall[2] < innerHeight * .4, all = above + (held ? tall[0] + tall[1] + tall[2] : 0);
+  root.classList.toggle("small", small); $("#results").classList.toggle("held", held);
+  rows.forEach((r, i) => { r.style.top = held ? (above - 1 + tall.slice(0, i).reduce((a, b) => a + b, 0)) / scale() + "px" : ""; });
   root.style.setProperty("--bar", bar / scale() + "px"); root.style.setProperty("--pinned", all / scale() + "px");
   progress.classList.toggle("stuck", !small && progress.getBoundingClientRect().top < bar);
   for (const table of $$(".pins > table")) {
@@ -390,7 +394,7 @@ function pin() {
   placeFilter();  // an open filter list stays under its heading
 }
 const pinned = new ResizeObserver(pin);
-["#top", "#progress", "main"].forEach(s => pinned.observe($(s)));
+["#top", "#progress", "main", "#results .title", "#changes", "#results .toolbar"].forEach(s => pinned.observe($(s)));
 document.addEventListener("scroll", pin, { passive: true });
 window.addEventListener("resize", pin);
 
@@ -527,10 +531,11 @@ const COLUMNS = [
   ["announced", "Announced name", true],
   ["type", "Device type", true], ["range", "Static or DHCP", true], ["change", "Since last scan", true], ["web", "Web page", true],
   ["portNames", "Open ports", false], ["title", "Page title", false], ["server", "Web server", false], ["cert", "Certificate", false],
-  ["banner", "Service greeting", false], ["serial", "Serial number", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
+  ["banner", "Service greeting", false], ["serial", "Serial number", false], ["firmware", "Firmware version", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
 ];
-// Serial numbers are private, so that column is only there when it was ticked, also for someone who chose columns before it existed.
-const hidden = () => new Set([...S.settings.hiddenColumns || COLUMNS.filter(c => !c[2]).map(c => c[0]), ...forced().has("serial") ? [] : ["serial"]]);
+// These are only there when they were ticked, also for someone who chose columns before they existed. Serial numbers are private.
+const TICKED = ["serial", "firmware"];
+const hidden = () => new Set([...S.settings.hiddenColumns || COLUMNS.filter(c => !c[2]).map(c => c[0]), ...TICKED.filter(key => !forced().has(key))]);
 // A phone that changes its made-up MAC address looks like a new device. This is the one it probably was, or is now.
 const likelyText = h => h.likely && `${h.likely.name} (${h.likely.ip}), ${h.likely.newer ? "first" : "last"} seen ${when(h.likely.when)}`;
 const changeOf = h => scan.previous?.changes[h.ip] || "";
@@ -677,7 +682,7 @@ function drawColumns() {
   $("#columns > div").replaceChildren(...ordered("hosts", COLUMNS).map(([key, label]) => el("label", { class: "check" },
     el("input", { type: "checkbox", checked: isShown(key), onchange: tryDo(async e => {
       const off = hidden(), on = forced();
-      if (e.target.checked) { off.delete(key); if (!hasData(key) || key === "serial") on.add(key); }
+      if (e.target.checked) { off.delete(key); if (!hasData(key) || TICKED.includes(key)) on.add(key); }
       else { off.add(key); on.delete(key); }
       S.settings = await api("/api/settings", { hiddenColumns: [...off], shownColumns: [...on] });
       drawResults();
@@ -1573,7 +1578,7 @@ async function drawAbout() {
   fill(box, el("h2", {}, "About"),
     small("Finds the devices on a network and shows what they are. It runs only on this computer, and nothing about your devices is ever sent anywhere."),
     el("div", { class: "version" },
-      el("div", { class: "row" }, el("div", {}, el("strong", {}, `Network Scanner ${S.version}`), built && small(built)), check),
+      el("div", { class: "row" }, el("div", {}, el("strong", {}, `Network Scanner ${S.version}`), small(built && `${built} \u00b7 `, el("a", { href: "https://github.com/cdeboda/network-scanner", target: "_blank", rel: "noreferrer noopener" }, "View on GitHub"))), check),
       el("label", { class: "check" }, el("input", { type: "checkbox", checked: S.settings.checkUpdates, onchange: tryDo(async e => {
         S.settings = await api("/api/settings", { checkUpdates: e.target.checked });
       }) }), "Check when the app starts"), newest),

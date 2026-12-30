@@ -93,6 +93,8 @@ class Vendors:
                 best = item
         if best:
             return best.get("vendor", ""), best.get("type", "")
+        if digits.startswith("0" * 10):  # typed in by hand or left empty by a program. The first prefix of all is Xerox
+            return "Unknown", ""
         for size in (9, 7, 6):
             name = (self.table if table is None else table).get(digits[:size])
             # IEEE lists itself as the owner of blocks it splits into smaller ones.

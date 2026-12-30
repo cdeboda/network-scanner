@@ -9,7 +9,7 @@ from datetime import datetime
 from . import fingerprint as fp
 from . import osnet
 from .netutil import contains, count, fmt_mac, int_ip, ip_int, merge, norm_mac, parse_ranges, range_text, subtract
-from .rules import model_from
+from .rules import model_from, nest_serial
 
 FALLBACK_PORTS = (80, 443, 445, 22, 9100)
 WIDE_PORTS = (80, 443, 22, 23, 53, 81, 88, 135, 139, 445, 515, 554, 631, 1900, 2869, 3389,
@@ -301,7 +301,7 @@ class Scan:
             vendor = first.get("vendor") or ""
             smart = asks.submit(fp.tplink, ip, 1.8) if polite and re.search(r"\bTP-?Link\b", vendor, re.I) else None
             unifi = asks.submit(self._shout, "ubiquiti", ip) if polite and re.search(r"\bUbiquiti\b", vendor, re.I) else None
-            google = asks.submit(fp.google_device, ip, 2) if polite and re.search(r"\b(Google|Nest Labs)\b", vendor, re.I) else None
+            google = asks.submit(fp.google_device, ip, 2) if polite and re.search(r"\b(Google|Nest Labs|NVIDIA)\b", vendor, re.I) else None
             greetings = [(p, asks.submit(fp.greeting, ip, p, 1.2)) for p in (23, 22) if polite and p in ports]
             projector = asks.submit(fp.pjlink, ip, 2) if polite and 4352 in ports else None
 
@@ -344,7 +344,15 @@ class Scan:
             paper = {}
             if polite and ("_ipp._tcp" in heard["services"] or {515, 9100} & set(ports)) and not self.stop.is_set():
                 paper = fp.printer(ip, 2)
-            host["firmware"] = host["firmware"] or smart.get("firmware") or screen.get("firmware") or paper.get("firmware") or google.get("firmware") or heard["firmware"]
+                said = " ".join((vendor, heard["name"], heard["model"], host["title"]))
+                if not paper["serial"] and {80, 443} & set(ports) and re.search(r"\bBrother\b", said, re.I):
+                    page = fp.brother(ip, 2)
+                    paper = {k: paper[k] or page[k] for k in paper}
+            virtual = {}
+            if polite and 443 in ports and re.search(r"\bVMware ESX|\bESXi\b", " ".join((host["cert"], host["title"])), re.I) and not self.stop.is_set():
+                virtual = fp.vmware(ip, 2)
+                how.append("VMware: " + ("gives its details" if virtual["model"] else "no answer"))
+            host["firmware"] = host["firmware"] or smart.get("firmware") or screen.get("firmware") or paper.get("firmware") or google.get("firmware") or virtual.get("firmware") or heard["firmware"]
             serial = screen.get("serial") or paper.get("serial") or heard["serial"]
             if brand == "Samsung" and screen["model"] and not serial and not self.stop.is_set():
                 serial = fp.samsung_serial(ip, 2)
@@ -363,7 +371,7 @@ class Scan:
             host["services"] = heard["services"]
             host["announced"] = heard["name"] or google["name"] or smart["name"] or screen["name"] or described["name"]
             host["maker"] = info.get("maker", "") or described["maker"] or (brand if screen["model"] else "")
-            host["upnpModel"] = smart["model"] or screen["model"] or unifi or heard["model"] or google["model"] or described["model"]
+            host["upnpModel"] = smart["model"] or screen["model"] or unifi or virtual.get("model") or heard["model"] or google["model"] or described["model"]
             host["smartHome"] = bool(smart["model"])
             try:
                 dns = name.result(timeout=6)
@@ -375,6 +383,7 @@ class Scan:
                     host["hostname"], host["nameSource"] = text, source
                     break
             host["model"] = model_from(host)
+            host["serial"] = host["serial"] or nest_serial(host)
         except Exception as error:  # one odd device must not end the scan
             host["problem"] = "%s: %s" % (type(error).__name__, error)
         finally:

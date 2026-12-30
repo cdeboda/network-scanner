@@ -54,7 +54,7 @@ To copy an IP or MAC address from Scan or Devices, point at it and choose the co
 
 The buttons above the results count each kind of change. Click one to see only those devices. "Didn't answer" lists the devices from the last scan that are missing now, and All goes back to the whole list.
 
-Columns with nothing in them are hidden. Tick one under Columns to keep it. On Devices, My notes appears once a device has one.
+Columns with nothing in them are hidden. Tick one under Columns to keep it. Serial number and Firmware version are there only when you tick them. On Devices, My notes appears once a device has one.
 
 To see only some devices, choose the filter icon in a column heading, such as Manufacturer, and tick one or more choices. What is filtered is listed above the table, where the "×" clears it. Filters do not change what an export includes.
 
@@ -118,7 +118,7 @@ Open Settings with the cog at the top right. Each section has its own Save butto
 - **Manufacturers:** "Check for updates" downloads the latest IEEE list and shows what would be added, renamed or removed, and which of your devices would change. Nothing changes until you choose Apply, and "Undo last update" goes back. This needs internet. Your MAC addresses are never sent anywhere. Your own corrections are kept separately and always win.
 - **Appearance:** Light, Dark or Use system setting, a theme color (Teal, Blue, Green, Purple, Rose or Slate), and a text size for the whole app.
 - **Backup:** "Back up now" saves everything in the data folder as one zip file in the backups folder, and lists the backups you have. "Restore" goes back to one, after backing up your current data. "Restore from a file" is for a backup from somewhere else, such as another computer. Download important backups to another drive.
-- **About:** The version and what is new in it, "Check for updates" and "Install update", where your files are, this readme and the full changelog. The version number beside the app's name opens it too.
+- **About:** The version and what is new in it, "Check for updates" and "Install update", where your files are, this readme, the full changelog and a link to the project on GitHub. The version number beside the app's name opens it too.
 
 Drag the bottom edge of the Settings window to make it taller or shorter, or double-click the edge for the normal height. The height is remembered.
 

@@ -74,7 +74,8 @@ class Details:
             for v in value:
                 self.json(v, key, device)
         elif isinstance(value, str) and value:
-            self.text(value)
+            if key != "firmware":  # a version such as 1.2.3.4 looks like an address
+                self.text(value)
             if key == "serial":
                 self.serial(value)
             if key in NAME_KEYS and device or key in ("remark", "building", "profile"):

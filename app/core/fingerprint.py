@@ -473,6 +473,54 @@ def printer(ip, timeout, port=631):
             "firmware": clean(version.group(), 40) if version else ""}
 
 
+def brother(ip, timeout, ports=((80, False), (443, True))):
+    """Read the serial number and firmware on a Brother printer's own information page, which needs no password."""
+    for port, secure in ports:
+        kind = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        conn = kind(ip, port, timeout=timeout, **({"context": _tls_context()} if secure else {}))
+        try:
+            conn.request("GET", "/general/information.html?kind=item", headers={"Connection": "close"})
+            reply = conn.getresponse()
+            text = reply.read(131072).decode("utf-8", "replace") if reply.status == 200 else ""
+        except (OSError, http.client.HTTPException):
+            text = ""
+        finally:
+            conn.close()
+        # Each label is followed by its value, such as "Serial no." and then the number.
+        words = [w for w in (clean(html.unescape(t)) for t in re.split(r"<[^>]*>", text)) if w]
+        said = {}
+        for label, value in zip(words, words[1:]):
+            said.setdefault(label.lower().strip(" .:"), value)
+        serial = next((s for s in (_serial(said.get(k)) for k in ("serial no", "serial number")) if re.fullmatch(r"[A-Za-z0-9-]{6,30}", s)), "")
+        version = next((v for v in (said.get(k, "") for k in ("main firmware version", "firmware version")) if re.fullmatch(r"\w+(\.\w+)*", v) and re.search(r"\d", v)), "")
+        if serial or version:
+            return {"serial": serial, "firmware": clean(version, 40)}
+    return {"serial": "", "firmware": ""}
+
+
+VMWARE_QUESTION = (b'<soap:Envelope xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+                   b'xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><RetrieveServiceContent xmlns="urn:internalvim25">'
+                   b'<_this xsi:type="ManagedObjectReference" type="ServiceInstance">ServiceInstance</_this>'
+                   b'</RetrieveServiceContent></soap:Body></soap:Envelope>')
+
+
+def vmware(ip, timeout, port=443):
+    """Read the product name and version a VMware server gives every program before it signs in."""
+    conn = http.client.HTTPSConnection(ip, port, timeout=timeout, context=_tls_context())
+    try:
+        conn.request("POST", "/sdk", VMWARE_QUESTION, {"Content-Type": "text/xml; charset=utf-8", "SOAPAction": "urn:internalvim25", "Connection": "close"})
+        reply = conn.getresponse()
+        text = reply.read(65536).decode("utf-8", "replace") if reply.status == 200 else ""
+    except (OSError, http.client.HTTPException):
+        text = ""
+    finally:
+        conn.close()
+    about = re.search(r"<about\b[^>]*>(.*?)</about>", text, re.S)
+    said = {tag: clean(html.unescape(value), 60) for tag, value in re.findall(r"<(name|version|build)>([^<]*)</\1>", about.group(1))} if about else {}
+    version, build = said.get("version", ""), said.get("build", "")
+    return {"model": said.get("name", ""), "firmware": "%s (build %s)" % (version, build) if version and build else version}
+
+
 def roku(ip, timeout, port=8060):
     """Read the name, model, firmware and serial number a Roku gives without a login. A model is like "Roku Express 4K+ (3941X2)".
 
@@ -591,12 +639,30 @@ def dns_name(ip):
 
 
 # Services whose advertised name is one a person chose, most useful first.
-NAMED_SERVICES = ("_googlecast._tcp.local", "_airplay._tcp.local", "_sonos._tcp.local", "_ipp._tcp.local",
+NAMED_SERVICES = ("_home-assistant._tcp.local", "_esphomelib._tcp.local", "_googlecast._tcp.local", "_airplay._tcp.local", "_sonos._tcp.local", "_ipp._tcp.local",
                   "_printer._tcp.local", "_hap._tcp.local", "_androidtvremote2._tcp.local",
                   "_spotify-connect._tcp.local", "_raop._tcp.local")
 
 
 SILENT = {"host": "", "name": "", "services": "", "model": "", "firmware": "", "serial": ""}  # nothing announced
+
+
+# What Apple calls its own models. Others are shown the way the device says them, such as "Mac14,2".
+APPLE_MODELS = {"AppleTV3,1": "Apple TV (3rd generation)", "AppleTV3,2": "Apple TV (3rd generation)", "AppleTV5,3": "Apple TV HD",
+                "AppleTV6,2": "Apple TV 4K (1st generation)", "AppleTV11,1": "Apple TV 4K (2nd generation)", "AppleTV14,1": "Apple TV 4K (3rd generation)",
+                "AudioAccessory1,1": "HomePod (1st generation)", "AudioAccessory1,2": "HomePod (1st generation)",
+                "AudioAccessory5,1": "HomePod mini", "AudioAccessory6,1": "HomePod (2nd generation)"}
+MADE_UP_NAME = re.compile(r"(?=.*\d)[0-9a-f]{12,}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)  # an ID, not a name
+
+
+def _txt(data, pos, end):
+    """The "key=value" texts in a Bonjour record, with the keys in lower case."""
+    said = {}
+    while pos < end:
+        key, _, value = data[pos + 1:pos + 1 + data[pos]].decode("utf-8", "replace").partition("=")
+        said.setdefault(key.lower(), value)
+        pos += 1 + data[pos]
+    return said
 
 
 def _dns_labels(data, pos):
@@ -653,8 +719,7 @@ def _names_question(wanted):
 def _named(result, names):
     found = [s for s in NAMED_SERVICES if s in names]
     result["services"] = " ".join(s[:-6] + "." for s in found)
-    if found:
-        result["name"] = names[found[0]]
+    result["name"] = next((names[s] for s in found if names[s] and not MADE_UP_NAME.fullmatch(names[s])), "")
     return result
 
 
@@ -673,28 +738,35 @@ def _read_announcement(data, reverse, names, result):
         elif kind == 12 and owner in NAMED_SERVICES:
             instance = (_dns_labels(data, pos)[0] or [""])[0]
             # AirPlay audio names look like A1B2C3D4E5F6@Kitchen.
-            names.setdefault(owner, clean(instance.split("@", 1)[-1]))
+            # A group of speakers is announced by one of them, and its name is not that speaker's.
+            name = "" if instance.startswith("Google-Cast-Group") else clean(instance.split("@", 1)[-1])
+            names[owner] = names.get(owner) or name
         elif kind == 16 and "._airplay._tcp" in owner:
-            end, item = pos + size, pos
-            while item < end:
-                key, _, value = data[item + 1:item + 1 + data[item]].decode("utf-8", "replace").partition("=")
-                if key.lower() == "serialnumber":
-                    result["serial"] = _serial(value)
-                elif key.lower() == "fv":  # like "p20.T-ABC-2310.0", where the first part is the version of AirPlay
-                    result["firmware"] = clean(re.sub(r"^p\d+\.", "", value), 40)
-                item += 1 + data[item]
-        elif kind == 16 and re.search(r"\._(googlecast|ipp|printer)\._tcp", owner):
-            cast, end, item = "._googlecast._tcp" in owner, pos + size, pos
-            while item < end:  # Cast: the friendly name is fn= and the model is md=. Printers: the model is ty=.
-                text = data[item + 1:item + 1 + data[item]]
-                if not cast:
-                    if text.startswith(b"ty=") and not result["model"]:
-                        result["model"] = clean(text[3:].decode("utf-8", "replace"), 60)
-                elif text.startswith(b"fn="):
-                    names["_googlecast._tcp.local"] = clean(text[3:].decode("utf-8", "replace"))
-                elif text.startswith(b"md="):
-                    result["model"] = clean(text[3:].decode("utf-8", "replace"), 60)
-                item += 1 + data[item]
+            said = _txt(data, pos, pos + size)
+            result["serial"] = _serial(said.get("serialnumber")) or result["serial"]
+            model = said.get("model", "")
+            if re.fullmatch(r"(AppleTV|AudioAccessory|i?Mac\w*|iPad|iPhone|iPod)\d+,\d+", model):
+                result["model"] = APPLE_MODELS.get(model, model)
+                result["firmware"] = clean(said.get("osvers"), 40) or result["firmware"]
+            elif said.get("fv"):  # like "p20.T-ABC-2310.0", where the first part is the version of AirPlay
+                result["firmware"] = clean(re.sub(r"^p\d+\.", "", said["fv"]), 40)
+        elif kind == 16 and "._googlecast._tcp" in owner:  # the friendly name is fn= and the model is md=
+            said = _txt(data, pos, pos + size)
+            if said.get("md") != "Google Cast Group":
+                names["_googlecast._tcp.local"] = clean(said.get("fn")) or names.get("_googlecast._tcp.local", "")
+                result["model"] = clean(said.get("md"), 60) or result["model"]
+        elif kind == 16 and re.search(r"\._(ipp|printer)\._tcp", owner):
+            result["model"] = result["model"] or clean(_txt(data, pos, pos + size).get("ty"), 60)
+        elif kind == 16 and "._home-assistant._tcp" in owner:
+            version = clean(_txt(data, pos, pos + size).get("version"), 40)
+            if re.match(r"[1-9]", version):  # "0000.0.0" while it is being set up
+                result["firmware"] = version
+        elif kind == 16 and "._esphomelib._tcp" in owner:
+            said = _txt(data, pos, pos + size)
+            project, board = clean(said.get("project_name"), 60), clean(said.get("board"), 40)
+            names["_esphomelib._tcp.local"] = clean(said.get("friendly_name")) or names.get("_esphomelib._tcp.local", "")
+            result["model"] = "%s (%s)" % (project, board) if project and board else project or board or result["model"]
+            result["firmware"] = clean(said.get("version"), 40) or result["firmware"]
         pos += size
 
 

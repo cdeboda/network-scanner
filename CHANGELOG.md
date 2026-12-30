@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.25.0 - 2026-12-30
+- **New:** Firmware version is a column you can add to the results under Columns. The exports of scans and of the Devices list have it too.
+- **New:** Scans read the model and software version of Apple TVs, HomePods and other Apple devices that announce AirPlay.
+- **New:** Scans read the version of Home Assistant and VMware ESXi, and the version and board of ESPHome devices, without a sign-in.
+- **New:** Scans read the serial number and firmware version on the information page of Brother printers.
+- **New:** TP-Link business switches and access points get their model from their standard hostname, and Nest thermostats their serial number.
+- **New:** Device types for firewalls (pfSense, OPNsense), Home Assistant, VMware servers, NVIDIA Shield, Nest thermostats, and Samsung and LG appliances.
+- **Changed:** The title with the number of devices, the change buttons, and the row with search, Columns and Export stay in view when you scroll through a scan. In a low window they still scroll away, to leave room for the list.
+- **Changed:** About has a "View on GitHub" link beside the build date. It opens the project page in a new browser tab.
+- **Fixed:** A Google speaker in a speaker group shows its own name and model, not those of the group.
+- **Fixed:** A made-up MAC address of almost all zeros no longer makes a device a Xerox printer.
+- **Fixed:** An ID of letters and numbers is no longer shown as a device's announced name.
+
 ## 1.24.1 - 2026-12-30
 - **Changed:** Scans also read the serial number and firmware version of Samsung TVs, and of other devices that give them in their AirPlay announcement.
 - **Changed:** The device window also shows the firmware version of Google and Nest speakers.

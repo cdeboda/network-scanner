@@ -191,12 +191,12 @@ class Announce(unittest.TestCase):
     def test_printer(self):
         """Only the serial number and firmware are read from an IPP answer, and nothing from a damaged one or a placeholder."""
         field = lambda tag, name, value: struct.pack(">BH", tag, len(name)) + name + struct.pack(">H", len(value)) + value; body, asked = [b""], []
-        answer = lambda device, firmware=b"6.28.3.30-202601": struct.pack(">BBHI", 2, 0, 0, 1) + b"\x01" + field(0x47, b"attributes-charset", b"utf-8") + b"\x04" + field(0x41, b"printer-device-id", device) + field(0x41, b"printer-firmware-string-version", firmware) + b"\x03"
+        answer = lambda device, firmware=b"7.1.2.5-202601": struct.pack(">BBHI", 2, 0, 0, 1) + b"\x01" + field(0x47, b"attributes-charset", b"utf-8") + b"\x04" + field(0x41, b"printer-device-id", device) + field(0x41, b"printer-firmware-string-version", firmware) + b"\x03"
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(*a): pass
             def do_POST(self): asked.append((self.path, self.rfile.read(int(self.headers["Content-Length"])))); self.send_response(200); self.end_headers(); self.wfile.write(body[0])
         web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
-        for body[0], want in ((answer(b"MFG:HP;MDL:HP LaserJet;SN:ABC123;"), ("ABC123", "6.28.3.30")), (answer(b"MFG:X;SN:0000000000;", b""), ("", "")), (answer(b"MFG:X;SERN: Q7 ;"), ("Q7", "6.28.3.30")), (answer(b"nothing"), ("", "6.28.3.30")), (answer(b"SN:ABC123;")[:60], ("", "")), (b"", ("", "")), (b"<html>", ("", "")), (os.urandom(300), None)):
+        for body[0], want in ((answer(b"MFG:HP;MDL:HP LaserJet;SN:ABC123;"), ("ABC123", "7.1.2.5")), (answer(b"MFG:X;SN:0000000000;", b""), ("", "")), (answer(b"MFG:X;SERN: Q7 ;"), ("Q7", "7.1.2.5")), (answer(b"nothing"), ("", "7.1.2.5")), (answer(b"SN:ABC123;")[:60], ("", "")), (b"", ("", "")), (b"<html>", ("", "")), (os.urandom(300), None)):
             got = fingerprint.printer("127.0.0.1", 1, web.server_port)
             if want: self.assertEqual((got["serial"], got["firmware"]), want)
         self.assertEqual(asked[0][0], "/ipp/print"); self.assertEqual(asked[0][1][:4], b"\x02\0\0\x0b"); self.assertIn(b"printer-device-id", asked[0][1]); self.assertEqual(fingerprint.printer("127.0.0.1", .5, 9), {"serial": "", "firmware": ""})
@@ -276,6 +276,45 @@ class Announce(unittest.TestCase):
         for w, models in (("UniFi Protect camera", ("UVC G5 Turret Ultra", "G4 Doorbell Pro")), ("UniFi console", ("UniFi NVR Instant", "UNVR", "UDMPRO", "UCK-G2")), ("UniFi access point", ("U6-Pro", "U7PG2", "UAP-AC-Lite", "UAL6")), ("UniFi switch", ("USW-24-PoE", "US8P60", "USMINI")), ("Network equipment", ("UXG", "NanoStation M5", "USP-Plug", ""))):
             for m in models: self.assertEqual(t(model=m), w, m)
         self.assertNotIn("UniFi", CLS.device_type(host("1.1.1.1", vendor="Samsung Electronics", model="U7 Class"))[0])
+    def test_more_announcements(self):
+        """What Apple, Home Assistant, ESPHome and grouped Google speakers announce. All answers here are made up."""
+        enc = lambda name: b"".join(bytes([len(p)]) + p.encode() for p in name) + b"\0"; rr = lambda owner, kind, b: enc(owner) + struct.pack(">HHIH", kind, 1, 9, len(b)) + b
+        def say(*found):
+            body = b"".join(rr([kind, "_tcp", "local"], 12, enc([name, kind, "_tcp", "local"])) + rr([name, kind, "_tcp", "local"], 16, b"".join(bytes([len(i)]) + i for i in items)) for kind, name, *items in found)
+            got = fingerprint.announced("127.0.0.1", .4, self.serve(lambda q: struct.pack(">HHHHHH", 0x5053, 0x8400, 0, 2 * len(found), 0, 0) + body)); return got["name"], got["model"], got["firmware"]
+        self.assertEqual(say(("_airplay", "Den", b"model=AppleTV14,1", b"osvers=26.2", b"srcvers=900.1")), ("Den", "Apple TV 4K (3rd generation)", "26.2")); self.assertEqual(say(("_airplay", "Desk", b"model=Mac14,2")), ("Desk", "Mac14,2", ""))
+        self.assertEqual(say(("_airplay", "Den", b"model=TV-9", b"osvers=1")), ("Den", "", ""))
+        ha = ("_home-assistant", "Home", b"version=2026.12.1", b"base_url=http://10.1.0.5:8123"); self.assertEqual(say(("_hap", "Porch 0A0B0C"), ha), ("Home", "", "2026.12.1")); self.assertEqual(say((ha[0], "Home", b"version=0000.0.0"))[2], "")
+        self.assertEqual(say(("_esphomelib", "den", b"friendly_name=Den Light", b"version=2026.11.2", b"board=esp12e")), ("Den Light", "esp12e", "2026.11.2")); self.assertEqual(say(("_esphomelib", "door", b"project_name=maker.door", b"board=esp32", b"version=2026.1.0")), ("door", "maker.door (esp32)", "2026.1.0"))
+        group, own = ("_googlecast", "Google-Cast-Group-ab", b"fn=Upstairs", b"md=Google Cast Group"), ("_googlecast", "Google-Home-Mini-cd", b"fn=Den", b"md=Google Home Mini")
+        self.assertEqual([say(group, own), say(own, group), say(group)], [("Den", "Google Home Mini", "")] * 2 + [("", "", "")])
+        self.assertEqual([say(("_androidtvremote2", x))[0] for x in ("0a1b2c3d4e5f6a7b", "Bedroom", "Cafe")], ["", "Bedroom", "Cafe"])
+    def test_brother_and_vmware(self):
+        """Pages and answers here are made up. The shape of Brother's page was not checked on a real printer yet."""
+        body, asked = [b""], []
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_GET(self): self.send_response(200 if self.path.startswith("/general/information.html") else 404); self.end_headers(); self.wfile.write(body[0])
+            def do_POST(self): asked.append((self.path, self.rfile.read(int(self.headers["Content-Length"])))); self.send_response(200); self.end_headers(); self.wfile.write(body[0])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown); port = web.server_port
+        for body[0], want in ((b"<dl><dt>Model&#32;Name</dt><dd>Brother X</dd><dt>Serial&#32;no.</dt><dd>A1B234567890123</dd><dt>Main&#32;Firmware&#32;Version</dt><dd>1.70</dd></dl>", ("A1B234567890123", "1.70")), (b"<td>Serial No.</td><td> A1B234567890123 </td><td>Firmware Version</td><td>ZC1807</td>", ("A1B234567890123", "ZC1807")),
+                              (b"<dt>Serial no.</dt><dt>Firmware Version</dt><dd>Please log in</dd>", ("", "")), (b"<html>Login</html>", ("", "")), (b"\xff<", ("", ""))):
+            self.assertEqual(tuple(fingerprint.brother("127.0.0.1", 1, ((port, False),)).values()), want)
+        plain = lambda ip, port, timeout, context: http.client.HTTPConnection(ip, port, timeout=timeout)
+        with mock.patch.object(fingerprint.http.client, "HTTPSConnection", plain):
+            for body[0], want in ((b"<x><about><name>VMware ESXi</name><fullName>y</fullName><version>8.0.3</version><build>24000001</build></about></x>", ("VMware ESXi", "8.0.3 (build 24000001)")), (b"<about><name>VMware ESXi</name></about>", ("VMware ESXi", "")), (b"<html>", ("", ""))):
+                self.assertEqual(tuple(fingerprint.vmware("127.0.0.1", 1, port).values()), want)
+        self.assertEqual(asked[0][0], "/sdk"); self.assertIn(b"RetrieveServiceContent", asked[0][1]); self.assertNotIn(b"Login", asked[0][1])
+    def test_names_that_tell(self):
+        """TP-Link and Nest use a model or serial number as their name. New device types."""
+        m = lambda name, vendor="TP-Link Systems Inc.": rules.model_from(dict(hostname=name, vendor=vendor, ports=[]))
+        self.assertEqual([m("tl-sg2008p.lan"), m("eap670-0a-14-22-0a-0a-01.lan"), m("EAP225-Outdoor-0A14220A0A01"), m("ER605")], ["TL-SG2008P", "EAP670", "EAP225 OUTDOOR", "ER605"]); self.assertEqual({m("office-switch"), m("eap-den"), m("hs200.lan"), m("er605", "Dell Inc."), m("")}, {""})
+        nest = lambda name, vendor="Google, Inc.": rules.nest_serial(dict(hostname=name, vendor=vendor)); self.assertEqual([nest("09aa01a000000000.lan"), nest("nest-mini"), nest("09aa01a000000000", "Dell Inc.")], ["09AA01A000000000", "", ""])
+        t = lambda **k: CLS.device_type(host("1.1.1.1", **k))[0]
+        self.assertEqual([t(vendor="Intel Corporate", title="pfSense - Login", ports=[443]), t(vendor="VMware, Inc.", title="Home Assistant", ports=[443, 445]), t(vendor="Dell Inc.", cert="OU=VMware ESX Server Default Certificate"), t(vendor="VMware, Inc."), t(vendor="NVIDIA Corporation", ports=[445], cert="OU=Widevine"), t(vendor="NVIDIA Corporation", ports=[445])],
+                         ["Firewall", "Home Assistant", "VMware server", "Virtual machine", "NVIDIA Shield streaming device", "Windows PC or file server"])
+        self.assertEqual([t(hostname="samsung-washer.lan"), t(vendor="LG Innotek", hostname="LGE_RAC_open"), t(vendor="Google, Inc.", hostname="09aa01a000000000"), t(vendor="Google, Inc.")], ["Smart appliance"] * 2 + ["Nest thermostat", "Google or Nest device"])
+        v = vendors.Vendors(os.path.join(DEF, "vendors.tsv"), os.path.join(tempfile.mkdtemp(), "v.tsv")); self.assertEqual(v.lookup("00-00-00-00-00-01")[0], "Unknown"); self.assertIn("XEROX", v.lookup("00-00-00-0A-0B-0C")[0].upper())
     def test_upnp(self):
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(*a): pass
@@ -686,11 +725,11 @@ class Web(unittest.TestCase):
             for _ in range(2): self.assertEqual(self.call("/api/update", {"version": "9.9.9"})[0], 400)
         self.assertEqual(seen, [{}, {"step": "app-only", "done": 5, "size": 10}, {"step": "backup"}] * 2); self.assertEqual((self.app.closed, self.app.update), ("", None))
     def test_devices_export(self):
-        r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1", serial="SN-77"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
+        r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1", serial="SN-77", firmware="7.1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
         self.app.store.save_scan(r); self.app.devices.add(r); known = json.loads(self.call("/api/devices?profile=general")[1]); mine = next(d for d in known if d["ip"] == "10.66.0.7")
         self.call("/api/device", {"id": mine["id"], "name": "My iPad", "note": ""}); get = lambda: load_workbook(io.BytesIO(self.call("/api/export/devices.xlsx?profile=general")[1]))
         book = get(); rows = [x for x in book["Devices"].iter_rows(values_only=True)]; self.assertEqual(rows[0][:4], ("IP", "Custom Name", "MAC Address", "MAC Manufacturer")); self.assertEqual(len(rows), len(known) + 1)
-        ips = [x[0] for x in rows[1:] if x[0].startswith("10.66.")]; self.assertEqual(ips, ["10.66.0.5", "10.66.0.7", "10.66.0.9"]); row = next(x for x in rows if x[0] == "10.66.0.9"); self.assertIn("=cmd|x", row); self.assertEqual(row[rows[0].index("Serial Number")], "SN-77"); self.assertEqual(row[-1], "2026-12-21 10:00:00")
+        ips = [x[0] for x in rows[1:] if x[0].startswith("10.66.")]; self.assertEqual(ips, ["10.66.0.5", "10.66.0.7", "10.66.0.9"]); row = next(x for x in rows if x[0] == "10.66.0.9"); self.assertIn("=cmd|x", row); self.assertEqual(row[rows[0].index("Serial Number")], "SN-77"); self.assertEqual(row[rows[0].index("Firmware Version")], "7.1"); self.assertEqual(row[-1], "2026-12-21 10:00:00")
         self.assertTrue(all(c.data_type != "f" for line in book["Devices"].iter_rows() for c in line))
         self.call("/api/settings", {"hideRandom": True}); book = get(); self.call("/api/settings", {"hideRandom": False}); self.assertEqual([x[0] for x in book["Devices"].iter_rows(values_only=True) if x[0].startswith("10.66.")], ["10.66.0.7", "10.66.0.9"])
         self.assertIn("Left out", [x[0] for x in book["About this list"].iter_rows(values_only=True)]); self.assertEqual(self.call("/api/export/devices.xlsx?profile=nope")[0], 200)

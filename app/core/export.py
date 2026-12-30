@@ -5,7 +5,7 @@ from datetime import datetime
 
 from .netutil import ip_int
 
-COLUMNS = (("ip", "IP"), ("myName", "Custom Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("model", "Model"), ("serial", "Serial Number"), ("hostname", "Hostname"),
+COLUMNS = (("ip", "IP"), ("myName", "Custom Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("model", "Model"), ("serial", "Serial Number"), ("firmware", "Firmware Version"), ("hostname", "Hostname"),
            ("announced", "Announced Name"),
            ("type", "Device Type"), ("range", "Static or DHCP"), ("web", "Web Page"),
            ("portNames", "Open Ports"), ("title", "Web Page Title"), ("server", "Web Server"),
@@ -78,7 +78,7 @@ def scan_xlsx(record):
     return _save(book)
 
 
-KNOWN_COLUMNS = (("ip", "IP"), ("myName", "Custom Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("model", "Model"), ("serial", "Serial Number"),
+KNOWN_COLUMNS = (("ip", "IP"), ("myName", "Custom Name"), ("mac", "MAC Address"), ("vendor", "MAC Manufacturer"), ("model", "Model"), ("serial", "Serial Number"), ("firmware", "Firmware Version"),
                  ("hostname", "Hostname"), ("announced", "Announced Name"), ("type", "Device Type"), ("range", "Static or DHCP"),
                  ("web", "Web Page"), ("note", "My Notes"), ("firstSeen", "First Seen"), ("lastSeen", "Last Seen"))
 

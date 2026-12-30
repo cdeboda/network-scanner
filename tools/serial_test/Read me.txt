@@ -1,0 +1,29 @@
+SERIAL NUMBER TEST
+
+Finds out which devices give their serial number over the network.
+It only reads. It never signs in, never tries a password and changes nothing.
+It contacts only the devices you choose.
+
+BEFORE YOU GO
+- Tell IT that you will ask a few AV devices for their details over the network.
+- Copy your Excel list to the computer, or make sure you can open it there.
+
+HOW TO USE IT
+1. Extract the whole zip to a folder, for example on the desktop.
+   Nothing is installed, and no internet is needed.
+2. Connect to the same network as the devices. Close Crestron Toolbox if it is open.
+3. Open "Serial number test.bat". If Windows shows a warning, choose More info,
+   then Run anyway. If Windows asks about the firewall, you can choose Cancel.
+4. Drag your Excel list onto the window and press Enter.
+5. Type a room from the list, or a few addresses, and press Enter.
+   Start with one room. One device of each brand is enough.
+   Turn the displays and projectors on first.
+6. When it is done, a file named "Result" with the date and time is in this folder.
+
+SHARING THE RESULT
+- Addresses, names, rooms and serial numbers are masked in the Result file.
+  Look it over, and remove anything you don't want to share.
+- Share only the Result file, not the Excel list and not a picture of the window.
+  The window shows the real serial numbers, so you can compare them with the labels.
+
+Afterwards you can delete the whole folder.
