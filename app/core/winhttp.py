@@ -46,20 +46,33 @@ def _need(result):
     raise OSError("Windows network error %d" % code)
 
 
-def fetch(url, headers, limit, seconds=60):
+def _body(read, limit, arrived):
+    """Everything read(size) returns until it is empty, at most limit bytes. arrived(bytes so far) is called on the way."""
+    body = bytearray()
+    while len(body) < limit:
+        block = read(min(65536, limit - len(body)))
+        if not block:
+            break
+        body += block
+        if arrived:
+            arrived(len(body))
+    return bytes(body)
+
+
+def fetch(url, headers, limit, seconds=60, arrived=None):
     """The body of a web page, read by Python, or by Windows when Python can't confirm the certificate."""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=seconds) as reply:
-            return reply.read(limit)
+            return _body(reply.read, limit, arrived)
     except urllib.error.URLError as error:
         if not (isinstance(error.reason, ssl.SSLCertVerificationError) and os.name == "nt"):
             raise
     # Python only knows the certificates already on this computer. Windows also gets missing ones
     # from Microsoft, as it does for a browser, and still refuses a website it can't trust.
-    return get(url, headers, limit, seconds)
+    return get(url, headers, limit, seconds, arrived)
 
 
-def get(url, headers, limit, seconds=60):
+def get(url, headers, limit, seconds=60, arrived=None):
     """The body of a web page, at most limit bytes."""
     parts, lib, handles = urlsplit(url), _library(), []
 
@@ -82,13 +95,13 @@ def get(url, headers, limit, seconds=60):
         _need(lib.WinHttpQueryHeaders(request, STATUS_CODE_AS_NUMBER, None, byref(status), byref(size), None))
         if status.value != 200:
             raise urllib.error.HTTPError(url, status.value, "", None, None)
-        body, block, count = bytearray(), ctypes.create_string_buffer(65536), DWORD()
-        while len(body) < limit:
-            _need(lib.WinHttpReadData(request, block, len(block), byref(count)))
-            if not count.value:
-                break
-            body += block.raw[:count.value]
-        return bytes(body[:limit])
+        block, count = ctypes.create_string_buffer(65536), DWORD()
+
+        def read(size):
+            _need(lib.WinHttpReadData(request, block, size, byref(count)))
+            return block.raw[:count.value]
+
+        return _body(read, limit, arrived)
     finally:
         for handle in reversed(handles):
             lib.WinHttpCloseHandle(handle)

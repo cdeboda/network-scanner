@@ -596,6 +596,15 @@ class Web(unittest.TestCase):
             count = fetch.call_count; self.assertEqual(json.loads(self.call("/api/newest", {})[1]), got); self.assertEqual(fetch.call_count, count)  # the check at the start asks once
             for bad in (b"<html>", b"[]", b"null", b"{}", b'[{"tag_name": null}]', b'[{"tag_name": "v1.2.3/../x"}]'): fetch.return_value = bad; self.assertEqual(ask()[0], 400)
             for error in (OSError("x"), updates.winhttp.NotTrusted("x"), urllib.error.HTTPError("u", 403, "", None, None), urllib.error.HTTPError("u", 500, "", None, None)): fetch.side_effect = error; self.assertEqual(ask()[0], 400)
+    def test_update_steps(self):
+        """The page can ask what an update is doing, and a failed one leaves the app usable."""
+        from core import updates
+        step = lambda: json.loads(self.call("/api/update")[1]); seen = []; self.assertEqual(step(), {})
+        def download(root, version, wanted, tell):
+            seen.append(step()); tell("app-only", 5, 10); seen.append(step()); return {}
+        with mock.patch.object(updates, "download", download), mock.patch.object(self.app.backups, "make", side_effect=lambda *a: seen.append(step()) or (_ for _ in ()).throw(StoreError("no room"))):
+            for _ in range(2): self.assertEqual(self.call("/api/update", {"version": "9.9.9"})[0], 400)
+        self.assertEqual(seen, [{}, {"step": "app-only", "done": 5, "size": 10}, {"step": "backup"}] * 2); self.assertEqual((self.app.closed, self.app.update), ("", None))
     def test_devices_export(self):
         r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
         self.app.store.save_scan(r); self.app.devices.add(r); known = json.loads(self.call("/api/devices?profile=general")[1]); mine = next(d for d in known if d["ip"] == "10.66.0.7")
@@ -690,13 +699,19 @@ class Update(unittest.TestCase):
     def get(self, raw, version="1.1.0", digest=None, wanted="1.1.0", fulls=()):
         """fulls: (version, full zip) of the releases that have one."""
         zips = {"Network-Scanner-%s-app-only.zip" % version: raw, **{"Network-Scanner-%s-full.zip" % v: z for v, z in fulls}}; sha = lambda z: "sha256:" + hashlib.sha256(z).hexdigest()
-        newest = {"tag_name": "v" + version, "assets": [{"name": "Network-Scanner-%s-app-only.zip" % version, "digest": digest or sha(raw)}]}; recent = [{"tag_name": "v" + v, "assets": [{"name": "Network-Scanner-%s-full.zip" % v, "digest": sha(z)}]} for v, z in fulls]
+        newest = {"tag_name": "v" + version, "assets": [{"name": "Network-Scanner-%s-app-only.zip" % version, "digest": digest or sha(raw), "size": len(raw)}]}; recent = [{"tag_name": "v" + v, "assets": [{"name": "Network-Scanner-%s-full.zip" % v, "digest": sha(z), "size": len(z)}]} for v, z in fulls]
         answer = lambda url, *rest: json.dumps(newest if url == self.u.NEWEST else recent).encode() if url in (self.u.NEWEST, self.u.RECENT) else zips[url.split("/")[-1]]
-        with mock.patch.object(self.u, "_fetch", side_effect=answer): return self.u.download(self.root, "1.0.0", wanted)
+        def fetch(url, kind, limit, seconds, arrived=None):
+            body = answer(url)
+            if arrived: arrived(len(body))
+            return body
+        self.told = []
+        with mock.patch.object(self.u, "_fetch", fetch): return self.u.download(self.root, "1.0.0", wanted, lambda *now: self.told.append(now))
     def test_python(self):
         """A newer Python comes from the newest full zip that isn't newer than the release, and only when it is the right one."""
         new = {**self.new, "app/PYTHON.txt": b"3.99.0 x"}; full = lambda v, mark=b"3.99.0 x": self.zip({"Network Scanner/" + n: c for n, c in {**new, "app/VERSION.txt": v, "app/PYTHON.txt": mark, "python/python.exe": v}.items()})
         got = self.get(self.zip(new), fulls=[("1.0.5", full(b"1.0.5")), ("1.0.9", full(b"1.0.9")), ("1.2.0", full(b"1.2.0"))]); self.assertEqual(got, {**new, "python/python.exe": b"1.0.9"})
+        self.assertEqual([(k, d == s if d else 0) for k, d, s in self.told], [("app-only", 0), ("app-only", True), ("full", 0), ("full", True)]); self.assertGreater(min(s for _, _, s in self.told), 0)
         for fulls in ((), [("1.0.9", full(b"1.0.9", b"3.98.0 x"))]): self.assertRaisesRegex(self.u.UpdateError, "newer Python", self.get, self.zip(new), fulls=fulls)
         self.assertRaisesRegex(self.u.UpdateError, "not a Network Scanner update", self.get, self.zip(new), fulls=[("1.0.9", self.zip(new))])
     def test_download(self):
@@ -717,6 +732,26 @@ class Update(unittest.TestCase):
         with mock.patch.object(self.u, "_start", start), mock.patch.object(self.u, "_python", return_value=sys.executable), mock.patch("builtins.print"):
             try: return said, self.u.install(self.root, files, 8740, False)
             finally: signal_now(before)
+    def test_arrived(self):
+        """A download is read in pieces and says how much has arrived. The page reads it from the app."""
+        data = os.urandom(150000); web = self.u.winhttp
+        for limit, whole in ((10**6, data), (100000, data[:100000]), (150000, data)):
+            far = []; self.assertEqual(web._body(io.BytesIO(data).read, limit, far.append), whole); self.assertEqual((far, web._body(io.BytesIO(data).read, limit, None)), ([65536, 100000] if limit == 100000 else [65536, 131072, 150000], whole))
+        for size, wanted in ((5, 5), (None, 0), (-1, 0), ("5", 0)): self.assertEqual(self.u._asset({"tag_name": "v1.1.0", "assets": [{"name": "Network-Scanner-1.1.0-full.zip", "digest": "sha256:" + "a" * 64, "size": size}]}, "full"), ("a" * 64, wanted))
+        self.assertEqual(self.u._asset({"tag_name": "v1.1.0"}, "full"), ("", 0))
+    def test_steps(self):
+        """The black window names each step. The bar ends at 100%, also when only some files change, and is left out of a file."""
+        class Window(io.StringIO):
+            def isatty(self): return True
+        for out in (Window(), io.StringIO()):
+            self.u._put(self.old, self.root)
+            with mock.patch("sys.stdout", out): self.u._put({**self.new, "app/added.py": b"x"}, self.root, text="Step"); self.u._put(self.old, self.root, text="Back")
+            text = out.getvalue(); self.assertEqual(self.now(), self.old)
+            if out.isatty(): self.assertEqual([p.split("\r")[-1].strip() for p in text.split("\n")], ["Step", "[%s] 100%%" % ("#" * 40), "Back", "[%s] 100%%" % ("#" * 40), ""])
+            else: self.assertEqual(text, "Step\nBack\n")
+        with mock.patch("sys.stdout", None): self.u._put(self.new, self.root, text="Step")
+        with mock.patch("sys.stdout", io.StringIO()) as out, mock.patch.object(self.u, "_start", side_effect=[(mock.Mock(returncode=0, wait=lambda: 0), 8740)]): before = signal_now(); self.assertEqual(self.u.install(self.root, self.new, 8740, False), 0); signal_now(before)
+        self.assertEqual(out.getvalue().splitlines(), ["", "Installing version 1.1.0. Keep this window open.", "Step 1 of 3: saving a copy of the version you have", "Step 2 of 3: copying the new files", "Step 3 of 3: starting the new version"])
     def test_install(self):
         for i in range(7): self.save("backups/Network_Scanner_backup_2026-01-0%d_10-00-00_before_update.zip" % (i + 1), "x")
         self.save("backups/Network_Scanner_backup_2025-01-01_10-00-00.zip", "mine"); os.chmod(os.path.join(self.root, "app", "main.py"), 0o400)
@@ -727,10 +762,10 @@ class Update(unittest.TestCase):
         """A version that does not start, and a file that can't be written halfway, both give the old version back."""
         said, code = self.install({**self.new, "app/main.py": b"raise SystemExit(3)", "extra/new.txt": b"x"}); self.assertEqual(([s.get("version") for s in said], code), ([None, "1.0.0"], 0)); self.assertEqual(self.now(), self.old)
         real = self.u._write
-        def broken(files, root):
+        def broken(files, root, *one):
             if root == self.root: marks.append(self.u.UNFINISHED in files or os.path.exists(os.path.join(root, self.u.UNFINISHED)))
             if root == self.root and files.get("app/VERSION.txt") == self.new["app/VERSION.txt"]: real(dict(list(files.items())[:1]), root); raise PermissionError("in use")
-            real(files, root)
+            real(files, root, *one)
         marks = []
         with mock.patch.object(self.u, "_write", broken): said, code = self.install(self.new)
         self.assertEqual(([s["version"] for s in said], code), (["1.0.0"], 0)); self.assertEqual(self.now(), self.old)
@@ -762,6 +797,12 @@ class Update(unittest.TestCase):
         app = App(os.path.join(self.root, "app"), os.path.join(self.root, "data"), "1.0.0"); server = Server(("127.0.0.1", 0), type("H", (Handler,), {"app": app})); threading.Thread(target=server.serve_forever, daemon=True).start()
         page = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5); page.request("GET", "/api/hello"); page.getresponse().read(); server.stop(); page.auto_open = 0
         with self.assertRaises((OSError, http.client.HTTPException)): page.request("GET", "/api/hello"); page.getresponse()
+        for error, stopping, shown in ((BrokenPipeError(10058, "x"), True, False), (BrokenPipeError(10058, "x"), False, True), (ConnectionResetError(10054, "x"), False, True), (KeyError("x"), True, True)):
+            server.stopping = stopping
+            with mock.patch("sys.stderr", io.StringIO()) as said:
+                try: raise error
+                except Exception: server.handle_error(None, ("127.0.0.1", 1))
+            self.assertEqual("Traceback" in said.getvalue(), shown)
     def test_request(self):
         """The request backs up the data and closes the app to everything else, but not during a scan."""
         app = App(os.path.join(self.root, "app"), os.path.join(self.root, "data"), "1.0.0")

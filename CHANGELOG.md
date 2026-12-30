@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.0 - 2026-12-29
+- **New:** "Install update" shows a progress bar: the download with its size and percentage, the backup of your data, and the restart. The black window shows each step, with a bar for copying the files. You see it from the first update after this version.
+- **Fixed:** The black window no longer shows error text for browser connections that the app itself ends when it stops or updates.
+
 ## 1.22.1 - 2026-12-29
 - **Changed:** New theme colors: Rose replaces Orange, Slate replaces Gray, and Green has a clearer shade. A saved Orange or Gray changes to the new one by itself.
 - **Changed:** The page background and lines follow the theme color. They had a slight teal tint with every color.

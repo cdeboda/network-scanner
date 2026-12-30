@@ -39,6 +39,7 @@ class App:
         self.started = str(time.time_ns())  # so the page can tell when the app was started again
         self.release = None  # the last answer from GitHub about updates
         self.update = None  # the files of an update to install once the server has stopped
+        self.step = {}  # what the installation of an update is doing, for the page
         self.lock, self.free_lock = threading.Lock(), threading.Lock()
         self.quit = threading.Event()
         self.open_data()
@@ -93,13 +94,19 @@ class App:
         idle = "Wait until the scan is finished, then install the update."
         if self.busy():
             raise StoreError(idle)
-        files = updates.download(root, self.version, wanted)  # the app can still be used during this
+
+        def tell(kind, done, size):
+            self.step = {"step": kind, "done": done, "size": size}
+
+        self.step = {}
+        files = updates.download(root, self.version, wanted, tell)  # the app can still be used during this
         with self.lock:
             if self.closed or self.update:
                 raise StoreError(self.closed or "The update is already being installed.")
             if self.busy() or self.live and not self.live.filed.is_set():
                 raise StoreError(idle)
             self.closed = "An update is being installed. The app starts again in a moment."
+            self.step = {"step": "backup"}
             try:
                 with self.store.lock, self.devices.lock:  # not while a change is being saved
                     self.backups.make(self.store, updates.BACKUP)
@@ -476,6 +483,8 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         if path == "/api/hello":
             return self._send({"app": "network-scanner", "folder": app.data_dir, "version": app.version, "started": app.started})
+        if path == "/api/update":
+            return self._send(app.step)  # also while the app is closed for the backup
         if app.closed and path.startswith("/api/"):
             raise StoreError(app.closed)
         if path == "/api/state":
@@ -670,7 +679,7 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = sys.platform != "win32"
 
     def __init__(self, *arguments):
-        self.connections = set()
+        self.connections, self.stopping = set(), False
         super().__init__(*arguments)
 
     def process_request(self, request, client_address):
@@ -681,8 +690,14 @@ class Server(ThreadingHTTPServer):
         self.connections.discard(request)
         super().shutdown_request(request)
 
+    def handle_error(self, request, client_address):
+        """A connection that stop() ends is no error to show. While the app runs, every error is still shown."""
+        if not (self.stopping and isinstance(sys.exception(), OSError)):
+            super().handle_error(request, client_address)
+
     def stop(self):
         """Give up the address, and end the connections a browser keeps open. Otherwise it keeps asking this version."""
+        self.stopping = True
         self.shutdown()
         self.server_close()
         for request in list(self.connections):

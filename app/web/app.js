@@ -1475,7 +1475,7 @@ function formatted(text) {
   }
   return out;
 }
-let installing = false, release = null;  // what GitHub said about updates since the page was opened
+let installing = null, release = null;  // the progress of an update being installed, and what GitHub said about updates since the page was opened
 // Only when "Check when the app starts" is on. Without internet nothing is said, as nobody asked.
 async function checkAtStart() {
   if (!S.settings.checkUpdates) return;
@@ -1494,19 +1494,37 @@ async function sameVersion() {
 }
 window.addEventListener("focus", sameVersion);
 document.addEventListener("visibilitychange", sameVersion);
-async function installUpdate(n) {
+async function installUpdate(n, redraw) {
   if (installing) return;
   if (scan?.state === "running") return say("Wait until the scan is finished, then install the update.", "error");
   const lost = unsaved().length ? " Changes in Settings that you have not saved are lost." : "";
   if (!await ask(`Install version ${n.newest}?`, `The app downloads it from GitHub, backs up your data and starts again. Your data stays as it is. If the new version does not start, ${S.version} is put back.${lost}`, "Install")) return;
-  installing = true;
-  let before;
-  try {
-    say(`Downloading version ${n.newest}.`);
-    before = (await api("/api/update", { version: n.newest })).started;
-  } catch (e) { installing = false; throw e; }
-  const text = el("p", { role: "status" }, "This takes a moment. Keep the black window open. If this version has a newer Python, a new black window takes over.");
-  document.body.replaceChildren(el("main", {}, el("h1", {}, `Installing version ${n.newest}`), text));
+  const step = el("strong", {}, "Asking GitHub"), amount = el("span", { class: "muted", "aria-live": "off" }), bar = el("progress", { max: 1, "aria-label": "Progress of the update" });
+  const show = (name, done, size) => {  // without a size the bar only shows that something is happening
+    if (step.textContent !== name) step.textContent = name;
+    const mb = bytes => (bytes / 1e6).toFixed(1);
+    amount.textContent = size ? `${mb(done)} of ${mb(size)} MB (${Math.min(Math.floor(100 * done / size), 100)}%)` : done ? `${mb(done)} MB` : "";
+    if (size) bar.value = Math.min(done / size, 1); else bar.removeAttribute("value");
+  };
+  const names = { "app-only": `Downloading version ${n.newest}`, full: "Downloading the newer Python", backup: "Backing up your data" };
+  installing = el("div", { class: "installing" }, el("p", { class: "line" }, step, amount), bar);
+  redraw();
+  let before, waiting = true;
+  (async () => {
+    while (waiting) {
+      try {
+        const now = await api("/api/update");
+        if (waiting && names[now.step]) show(names[now.step], now.done, now.size);
+      } catch { }  // the next answer shows it
+      await new Promise(done => setTimeout(done, 200));
+    }
+  })();
+  try { before = (await api("/api/update", { version: n.newest })).started; }
+  catch (e) { installing = null; tryDo(drawAbout)(); throw e; }
+  finally { waiting = false; }
+  show("Replacing the program files and restarting");
+  const text = el("p", {}, "This takes a moment. Keep the black window open. If this version has a newer Python, a new black window takes over.");
+  document.body.replaceChildren(el("main", {}, el("h1", {}, `Installing version ${n.newest}`), el("div", { role: "status" }, installing, text)));
   scan = null;
   for (const end = Date.now() + 600000; Date.now() < end;) {
     await new Promise(done => setTimeout(done, 700));
@@ -1516,6 +1534,7 @@ async function installUpdate(n) {
     try { sessionStorage.setItem("updated", JSON.stringify([n.newest, now.version])); } catch { }
     return location.reload();
   }
+  installing.remove();
   text.textContent = "The app has not started again here. It may have opened in another tab. If not, the black window says what happened.";
 }
 async function drawAbout() {
@@ -1535,7 +1554,7 @@ async function drawAbout() {
     if (!n.newer) return newest.replaceChildren(small(n.newest === S.version ? "You have the newest version." : `You have ${S.version}. The newest release is ${n.newest}.`));
     fill(newest, el("p", {}, el("strong", {}, `Network Scanner ${n.newest} is available`), n.date && ` \u00b7 released ${day(n.date)}`),
       n.notes.trim() && el("details", {}, el("summary", {}, `What's new ${n.versions > 1 ? "since" : "in"} ${n.versions > 1 ? S.version : n.newest}`), ...formatted(n.notes)),
-      el("div", { class: "row" }, n.canInstall && el("button", { type: "button", class: "primary", onclick: tryDo(() => installUpdate(n)) }, "Install update"),
+      installing || el("div", { class: "row" }, n.canInstall && el("button", { type: "button", class: "primary", onclick: tryDo(() => installUpdate(n, () => showNewest(n))) }, "Install update"),
         el("a", { href: n.page, target: "_blank", rel: "noreferrer noopener" }, "Open the download page")),
       !n.canInstall && small("This one can't be installed from here. The steps are under \"Updating\" in the readme below."));
   };

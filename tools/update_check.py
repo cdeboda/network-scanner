@@ -27,9 +27,9 @@ NEXT = "99.0.0"
 UNFINISHED = "update-unfinished.txt"
 PRETEND = '''
 
-def _fetch(url, kind, limit, seconds):  # added by tools/update_check.py, in this copy only
+def _fetch(url, kind, limit, seconds, arrived=None):  # added by tools/update_check.py, in this copy only
     with open(os.path.join(%r, url.split("/")[-1]), "rb") as handle:
-        return handle.read(limit)
+        return winhttp._body(handle.read, limit, arrived)
 '''
 
 
@@ -38,11 +38,11 @@ CUT = '''
 _whole = _put
 
 
-def _put(files, root, remove=()):  # added by tools/update_check.py: stops halfway, like a power loss
+def _put(files, root, remove=(), text=""):  # added by tools/update_check.py: stops halfway, like a power loss
     if files["app/VERSION.txt"].startswith(b"99."):
         _write(dict(list(files.items())[::2]), root)
         os._exit(9)
-    _whole(files, root, remove)
+    _whole(files, root, remove, text)
 '''
 
 
@@ -59,7 +59,7 @@ def publish(folder, files, damaged=False):
     small = zipped({n: c for n, c in files.items() if not n.startswith("python/")})
     zips = {"Network-Scanner-%s-app-only.zip" % NEXT: small, "Network-Scanner-%s-full.zip" % NEXT: zipped(files, TOP)}
     release = {"tag_name": "v" + NEXT, "body": "- **New:** Made up.",
-               "assets": [{"name": n, "digest": "sha256:" + hashlib.sha256(z).hexdigest()} for n, z in zips.items()]}
+               "assets": [{"name": n, "digest": "sha256:" + hashlib.sha256(z).hexdigest(), "size": len(z)} for n, z in zips.items()]}
     if damaged:
         zips = {n: z[:-100] for n, z in zips.items()}
     write_files({"latest": json.dumps(release).encode(), "releases": json.dumps([release]).encode(), **zips}, folder)

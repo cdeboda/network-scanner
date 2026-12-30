@@ -60,10 +60,10 @@ def _parts(version):
 
 
 # --- asking GitHub -------------------------------------------------------------
-def _fetch(url, kind, limit, seconds):
+def _fetch(url, kind, limit, seconds, arrived=None):
     try:
         # GitHub refuses requests without a name. The version in use is not sent.
-        return winhttp.fetch(url, {"User-Agent": "Network-Scanner", "Accept": kind}, limit, seconds)
+        return winhttp.fetch(url, {"User-Agent": "Network-Scanner", "Accept": kind}, limit, seconds, arrived)
     except winhttp.NotTrusted:
         raise UpdateError("Windows could not confirm that this is the real GitHub website, so nothing was downloaded. "
                           "Antivirus software or a network filter that checks secure websites can cause this. "
@@ -84,12 +84,16 @@ def _zip_name(version, kind):
     return "Network-Scanner-%s-%s.zip" % (version, kind)
 
 
-def _sha(release, kind):
-    """The SHA-256 of a release's app-only or full zip, or "" when it has none."""
+def _asset(release, kind):
+    """The SHA-256 and the size of a release's app-only or full zip, or ("", 0) when it has none."""
     name = _zip_name(_version(release), kind)
-    digest = next((a.get("digest") for a in release.get("assets") or [] if a.get("name") == name), "")
-    found = re.fullmatch(r"sha256:([0-9a-f]{64})", str(digest or ""))
-    return found.group(1) if found else ""
+    asset = next((a for a in release.get("assets") or [] if a.get("name") == name), {})
+    found, size = re.fullmatch(r"sha256:([0-9a-f]{64})", str(asset.get("digest") or "")), asset.get("size")
+    return found.group(1) if found else "", size if isinstance(size, int) and size > 0 else 0
+
+
+def _sha(release, kind):
+    return _asset(release, kind)[0]
 
 
 def _ask(url, use):
@@ -122,9 +126,11 @@ def check(root, version):
     return _ask(RECENT, describe)
 
 
-def _get_zip(version, kind, sha):
-    """The files of a release's zip, after checking it."""
-    raw = _fetch(DOWNLOAD % (PROJECT, version, _zip_name(version, kind)), "application/octet-stream", MAX_ZIP, 60)
+def _get_zip(version, kind, sha, size, tell):
+    """The files of a release's zip, after checking it. tell(kind, bytes so far, size) is called while it arrives."""
+    tell(kind, 0, size)
+    raw = _fetch(DOWNLOAD % (PROJECT, version, _zip_name(version, kind)), "application/octet-stream", MAX_ZIP, 60,
+                 lambda done: tell(kind, done, size))
     if hashlib.sha256(raw).hexdigest() != sha:
         raise UpdateError("The download is incomplete or was changed on the way, so it was not installed. Try again.")
     files = unpack(raw, TOP if kind == "full" else "")
@@ -133,24 +139,24 @@ def _get_zip(version, kind, sha):
     return files
 
 
-def download(root, version, wanted):
+def download(root, version, wanted, tell=lambda kind, done, size: None):
     """{path: content} of the release that was shown, after checking it. python is in it only when it changed."""
     if _is_source(root):
         raise UpdateError("This folder is a Git copy of the source. Update it with Git.")
-    newest, sha = _ask(NEWEST, lambda release: (_version(release), _sha(release, "app-only")))
+    newest, sha, size = _ask(NEWEST, lambda release: (_version(release), *_asset(release, "app-only")))
     if newest != wanted or _parts(newest) <= _parts(version):
         raise UpdateError("The newest release has changed. Choose Check for updates again.")
     if not sha:
         raise UpdateError("This release can't be installed from here. Use the download page.")
-    files = _get_zip(newest, "app-only", sha)
+    files = _get_zip(newest, "app-only", sha, size, tell)
     if any(n.startswith("python/") for n in files):
         raise UpdateError(NOT_UPDATE)
     mark = files["app/PYTHON.txt"].split()
     if mark != _read(os.path.join(root, "app", "PYTHON.txt")).split():
         # A release without a full zip uses the same Python as the last one that has it.
-        full = _ask(RECENT, lambda releases: max(((_parts(_version(r)), _version(r), _sha(r, "full")) for r in releases
+        full = _ask(RECENT, lambda releases: max(((_parts(_version(r)), _version(r), *_asset(r, "full")) for r in releases
                                                  if _sha(r, "full") and _parts(_version(r)) <= _parts(newest)), default=None))
-        parts = _get_zip(full[1], "full", full[2]) if full else {"app/PYTHON.txt": b""}
+        parts = _get_zip(full[1], "full", full[2], full[3], tell) if full else {"app/PYTHON.txt": b""}
         if parts["app/PYTHON.txt"].split() != mark or "python/python.exe" not in parts:
             raise UpdateError("Version %s needs a newer Python that is not in the release. Nothing was changed." % newest)
         files.update({n: c for n, c in parts.items() if n.startswith("python/")})
@@ -182,6 +188,37 @@ def unpack(raw, top):
 
 
 # --- swapping the files, after the server has stopped ------------------------------
+class _Bar:
+    """A line of text in the black window, with a bar under it that moves with every call. Showing it never stops an update."""
+    WIDTH = 40
+
+    def __init__(self, text, total):
+        self.total, self.done, self.shown = max(total, 1), 0, -1
+        try:
+            self.live = sys.stdout.isatty()  # in a file every step of the bar would be a line
+        except (AttributeError, ValueError):
+            self.live = False
+        self._print(text + "\n")
+
+    def __call__(self):
+        self.done = min(self.done + 1, self.total)
+        percent = self.done * 100 // self.total
+        if self.live and percent != self.shown:
+            self.shown = percent
+            self._print("\r  [%s] %3d%%" % (("#" * (percent * self.WIDTH // 100)).ljust(self.WIDTH, "."), percent) + "\n" * (percent == 100))
+
+    @staticmethod
+    def _print(text):
+        try:
+            print(text, end="", flush=True)
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
+def _no_bar():
+    pass
+
+
 def _patiently(work, path):
     """Do work(path). A read-only file is made writable, and one held by a virus scanner or OneDrive gets a moment."""
     for wait in (0.1, 0.3, 0.6, 1, 2, 0):
@@ -209,17 +246,26 @@ def _path(root, name):
     return os.path.join(root, *name.split("/"))
 
 
-def _installed(root, files):
-    """{path: content} of what the files would replace: whole folders of ours, and single files anywhere else."""
+def _replaced(root, files):
+    """The files here that an update replaces: whole folders of ours, and single files anywhere else."""
     names = {n for n in files if n.split("/")[0] not in OURS and os.path.isfile(_path(root, n))}
     for ours in {n.split("/")[0] for n in files} & set(OURS):
         for folder, folders, found in os.walk(os.path.join(root, ours)):
             folders[:] = [f for f in folders if f != "__pycache__"]
             names.update(os.path.relpath(os.path.join(folder, n), root).replace(os.sep, "/") for n in found)
-    return {n: _patiently(_read, _path(root, n)) for n in names}
+    return names
 
 
-def _write(files, root):
+def _installed(root, files, one=_no_bar):
+    """{path: content} of _replaced(). one() is called after each file."""
+    found = {}
+    for name in _replaced(root, files):
+        found[name] = _patiently(_read, _path(root, name))
+        one()
+    return found
+
+
+def _write(files, root, one=_no_bar):
     for name, content in files.items():
         path = os.path.join(root, *name.split("/"))
 
@@ -229,15 +275,20 @@ def _write(files, root):
 
         os.makedirs(os.path.dirname(path), exist_ok=True)
         _patiently(save, path)
+        one()
 
 
-def _put(files, root, remove=()):
-    """Write the files, and make the folders of ours that they are in exactly like them."""
-    now = _installed(root, files)
-    _write({n: c for n, c in files.items() if now.get(n) != c}, root)
+def _put(files, root, remove=(), text=""):
+    """Write the files, and make the folders of ours that they are in exactly like them. The text is shown with a bar."""
+    one = _Bar(text, len(_replaced(root, files)) + 2 * len(files)) if text else _no_bar  # read, write and compare
+    now = _installed(root, files, one)
+    changed = {n: c for n, c in files.items() if now.get(n) != c}
+    for _ in range(len(files) - len(changed)):
+        one()
+    _write(changed, root, one)
     for name in (now.keys() - files.keys()) | {n for n in remove if os.path.isfile(_path(root, n))}:
         _patiently(os.remove, _path(root, name))
-    if _installed(root, files) != files:
+    if _installed(root, files, one) != files:
         raise OSError("the files in the folder don't match the update")
 
 
@@ -330,11 +381,13 @@ def install(root, files, port, show):
     print("\nInstalling version %s. Keep this window open." % _named(files), flush=True)
     work = None
     try:
-        old = _installed(root, files)
+        python = any(n.startswith("python/") for n in files)
+        one = _Bar("Step 1 of 3: saving a copy of the version you have", 2 * len(_replaced(root, files)) + python * len(files))
+        old = _installed(root, files, one)
         work = tempfile.mkdtemp(prefix=OLD, dir=_temp())
-        _write(old, os.path.join(work, "old"))  # on disk too, in case this is interrupted
-        if any(n.startswith("python/") for n in files):
-            _hand_over(root, files, work, port, show)
+        _write(old, os.path.join(work, "old"), one)  # on disk too, in case this is interrupted
+        if python:
+            _hand_over(root, files, work, port, show, one)
             print("This version has a newer Python. Another window finishes the update, and this one closes.", flush=True)
             return 0
     except Exception as error:
@@ -346,9 +399,9 @@ def _named(files):
     return files["app/VERSION.txt"].split()[0].decode()
 
 
-def _hand_over(root, files, work, port, show):
+def _hand_over(root, files, work, port, show, one):
     """Start the copy of the old version in the work folder. It waits until this Python has stopped, then runs finish()."""
-    _write(files, os.path.join(work, "new"))
+    _write(files, os.path.join(work, "new"), one)
     _write({"plan.json": json.dumps({"root": root, "port": port, "show": show}).encode()}, work)
     process = subprocess.Popen(_command(os.path.join(work, "old"), "--finish-update"), cwd=work,
                                creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
@@ -415,7 +468,8 @@ def _swap(root, files, old, work, port, show):
         # Windows can't delete a file that is open, so the launcher sees that an update is running.
         _held.append(open(os.path.join(work, "busy"), "wb"))
         _write({UNFINISHED: os.path.basename(work).encode()}, root)
-        _put(files, root)
+        _put(files, root, text="Step 2 of 3: copying the new files")
+        _Bar._print("Step 3 of 3: starting the new version\n")
         process, found = _start(root, port)
         if found is None and process.returncode != 0:  # 0: it started, and was closed right away
             raise OSError("the new version did not start")
@@ -430,7 +484,7 @@ def _go_back(root, files, old, work, port, show, error):
     print("\nVersion %s could not be installed: %s." % (_named(files), error), flush=True)
     if old is not None:
         try:
-            _put(old, root, files.keys() - old.keys())
+            _put(old, root, files.keys() - old.keys(), "Putting the old files back")
         except Exception as problem:
             print("The old version could not be put back either: %s.\nIts files are in %s\nYour data was not changed. "
                   "Start Network Scanner again to try once more."

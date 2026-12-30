@@ -138,7 +138,7 @@ Drag a column edge to resize it, or double-click the edge to fit its contents. D
 
 To see if there is a newer version, choose "Check for updates" under Settings, About. It sends nothing about your network, and shows what is new in every version since yours. This needs internet. The app asks GitHub only when you choose it, unless you turn on "Check when the app starts" there. It then shows "Update available" beside the version when there is one. It never installs anything by itself.
 
-"Install update" then downloads the new version, checks that it arrived intact, backs up your data, replaces the program files and starts the app again. Your data stays as it is. If the new version does not start, the old one is put back. Keep the black window open meanwhile. The app keeps the 5 newest backups it made before an update, and never deletes the ones you made.
+"Install update" then downloads the new version, with a bar that shows how much has arrived (the black window shows the other steps), checks that it arrived intact, backs up your data, replaces the program files and starts the app again. Your data stays as it is. If the new version does not start, the old one is put back. Keep the black window open meanwhile. The app keeps the 5 newest backups it made before an update, and never deletes the ones you made.
 
 Now and then a version also needs a newer Python. The download is then larger, and a new black window opens to finish the update while the old one closes. If it fails, both the old app and the old Python are put back.
 
