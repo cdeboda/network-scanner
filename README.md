@@ -144,6 +144,8 @@ Now and then a version also needs a newer Python. The download is then larger, a
 
 If the update is cut off, for example by a power loss, the next start puts the old version back. If the app still does not start, update by hand as below. If that does not help, extract the full zip somewhere else and replace the "app" and "python" folders with the new ones. Your data is not affected.
 
+A copy made with Git, such as with "git clone", can't update itself. To change that, quit the app, turn on View, Show, Hidden items in File Explorer, and rename the ".git" folder beside "Network Scanner.bat" to "git-old". Then start the app and check for updates again. If you change the code there, update with Git instead: "Pull origin" in GitHub Desktop, or "git pull".
+
 To update by hand, if the version does not need a newer Python:
 
 1. Quit Network Scanner.

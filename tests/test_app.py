@@ -96,7 +96,7 @@ class Rules(unittest.TestCase):
 class BuiltIn(unittest.TestCase):
     def test_listing(self):
         raw = json.load(open(os.path.join(DEF, "device_rules.json"), encoding="utf-8"))["rules"]; rows = CLS.listing()
-        self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 11)
+        self.assertEqual(len({r["id"] for r in rows}), len(rows)); self.assertEqual(len(rows), len(raw) + 12)
         for r in raw:
             for w in r["words"]: self.assertRegex(w + " x", re.compile(r["match"], re.I) if not r["match"].endswith("$") or w[:5] == "Epson" else ".")
     def test_maker_and_profile(self):
@@ -170,7 +170,7 @@ class Announce(unittest.TestCase):
         sock = socket.create_server(("127.0.0.1", 0)); self.addCleanup(sock.close); threading.Thread(target=device, args=(sock,), daemon=True).start()
         self.assertEqual(fingerprint._tplink_tcp("127.0.0.1", sock.getsockname()[1], 1), ("Den", "HS210", "", "on port %d" % sock.getsockname()[1]))
         self.assertIn("smart home", CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="SHIP 2.0"))[0]); self.assertEqual(CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="nginx"))[0], "Network equipment")
-        for m, cert, want in (("BE63", "CN=tplinkdeco.net", "Network"), ("X50-Outdoor", "", "Network"), ("", "CN=tplinkdeco.net", "Network"), ("Archer AX55", "", "Network"), ("EAP670", "", "Network"), ("ZZ900", "", "Kasa or Tapo"), ("", "", "Kasa or Tapo"), ("KS240", "", "Kasa smart switch")):
+        for m, cert, want in (("BE63", "CN=tplinkdeco.net", "Network"), ("X50-Outdoor", "", "Network"), ("", "CN=tplinkdeco.net", "Network"), ("Archer AX55", "", "Network"), ("EAP670", "", "TP-Link access point"), ("ZZ900", "", "Kasa or Tapo"), ("", "", "Kasa or Tapo"), ("KS240", "", "Kasa smart switch")):
             self.assertIn(want, CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc", smartHome=True, model=m, cert=cert, ports=[80, 443]))[0], m)
         nic, asked, real = {"ip": "10.1.0.9", "first": n.ip_int("10.1.0.0"), "last": n.ip_int("10.1.0.255")}, [], fingerprint.shout; self.addCleanup(setattr, fingerprint, "shout", real)
         fingerprint.shout = lambda nic, kind, s: asked.append(kind) or {"10.1.0.5": {"model": "HS200"}}
@@ -184,10 +184,10 @@ class Announce(unittest.TestCase):
             def log_message(*a): pass
             def do_GET(self): self.send_response(200 if self.path == "/query/device-info" else 404); self.end_headers(); self.wfile.write(body[0])
         web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
-        for body[0], want in ((b"<device-info><serial-number>X1</serial-number><model-name>Roku Express 4K+</model-name>\n<model-number>3941X2</model-number><software-version>16.0.4</software-version><user-device-name>Bob &amp; Ann</user-device-name></device-info>", {"name": "Bob & Ann", "model": "Roku Express 4K+ (3941X2)", "firmware": "16.0.4", "serial": "X1"}),
-                              (b"<model-number>4200X</model-number><user-device-name/>", {"name": "", "model": "4200X", "firmware": "", "serial": ""}), (b"\xff<a>", {"name": "", "model": "", "firmware": "", "serial": ""})):
+        for body[0], want in ((b"<device-info><serial-number>X1</serial-number><model-name>Roku Express 4K+</model-name>\n<model-number>3941X2</model-number><software-version>16.0.4</software-version><user-device-name>Bob &amp; Ann</user-device-name></device-info>", {"name": "Bob & Ann", "model": "Roku Express 4K+ (3941X2)", "firmware": "16.0.4", "serial": "X1", "tv": False}),
+                              (b"<model-number>4200X</model-number><is-tv>true</is-tv><user-device-name/>", {"name": "", "model": "4200X", "firmware": "", "serial": "", "tv": True}), (b"\xff<a>", {"name": "", "model": "", "firmware": "", "serial": "", "tv": False})):
             self.assertEqual(fingerprint.roku("127.0.0.1", 1, web.server_port), want)
-        self.assertEqual(fingerprint.roku("127.0.0.1", .5, 9), {"name": "", "model": "", "firmware": "", "serial": ""})
+        self.assertEqual(fingerprint.roku("127.0.0.1", .5, 9), {"name": "", "model": "", "firmware": "", "serial": "", "tv": False})
     def test_printer(self):
         """Only the serial number and firmware are read from an IPP answer, and nothing from a damaged one or a placeholder."""
         field = lambda tag, name, value: struct.pack(">BH", tag, len(name)) + name + struct.pack(">H", len(value)) + value; body, asked = [b""], []
@@ -290,7 +290,7 @@ class Announce(unittest.TestCase):
         self.assertEqual([say(group, own), say(own, group), say(group)], [("Den", "Google Home Mini", "")] * 2 + [("", "", "")])
         self.assertEqual([say(("_androidtvremote2", x))[0] for x in ("0a1b2c3d4e5f6a7b", "Bedroom", "Cafe")], ["", "Bedroom", "Cafe"])
     def test_brother_and_vmware(self):
-        """Pages and answers here are made up. The shape of Brother's page was not checked on a real printer yet."""
+        """Pages and answers here are made up. Both worked on real devices."""
         body, asked = [b""], []
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(*a): pass
@@ -314,6 +314,10 @@ class Announce(unittest.TestCase):
         self.assertEqual([t(vendor="Intel Corporate", title="pfSense - Login", ports=[443]), t(vendor="VMware, Inc.", title="Home Assistant", ports=[443, 445]), t(vendor="Dell Inc.", cert="OU=VMware ESX Server Default Certificate"), t(vendor="VMware, Inc."), t(vendor="NVIDIA Corporation", ports=[445], cert="OU=Widevine"), t(vendor="NVIDIA Corporation", ports=[445])],
                          ["Firewall", "Home Assistant", "VMware server", "Virtual machine", "NVIDIA Shield streaming device", "Windows PC or file server"])
         self.assertEqual([t(hostname="samsung-washer.lan"), t(vendor="LG Innotek", hostname="LGE_RAC_open"), t(vendor="Google, Inc.", hostname="09aa01a000000000"), t(vendor="Google, Inc.")], ["Smart appliance"] * 2 + ["Nest thermostat", "Google or Nest device"])
+        self.assertEqual([t(vendor="Apple, Inc.", model=m) for m in ("Apple TV 4K (3rd generation)", "AppleTV99,1", "HomePod mini", "Mac14,2", "")], ["Apple TV"] * 2 + ["HomePod"] + ["Apple device"] * 2)
+        self.assertEqual([t(vendor="TCL King", rokuTv=True), t(vendor="Hisense", announced="Den Roku TV"), t(vendor="Roku, Inc", model="Roku Express 4K+")], ["Roku TV"] * 2 + ["Roku streaming device"])
+        self.assertEqual([t(vendor="TP-Link Systems Inc", model="TL-SG2008P"), t(vendor="TP-Link Systems Inc", hostname="eap670.lan"), t(vendor="TP-Link Systems Inc", hostname="hs200.lan"), t(vendor="Dell Inc.", hostname="eap670")], ["TP-Link switch", "TP-Link access point", "Kasa smart switch", "PC or meeting-room computer"])
+        self.assertEqual([t(vendor="Espressif Inc.", model="ratgdo.esphome (d1_mini)"), t(vendor="Espressif Inc."), t(vendor="FN-LINK TECHNOLOGY LIMITED", server="SharkNinja", ports=[80])], ["Garage door or gate opener", "Smart home or IoT device", "Shark or Ninja appliance"])
         v = vendors.Vendors(os.path.join(DEF, "vendors.tsv"), os.path.join(tempfile.mkdtemp(), "v.tsv")); self.assertEqual(v.lookup("00-00-00-00-00-01")[0], "Unknown"); self.assertIn("XEROX", v.lookup("00-00-00-0A-0B-0C")[0].upper())
     def test_upnp(self):
         class H(http.server.BaseHTTPRequestHandler):
@@ -840,7 +844,11 @@ class Update(unittest.TestCase):
         no("not version", self.zip({**self.new, "app/VERSION.txt": b"1.2.0"})); no("not a Network Scanner update", b"PK")
         for name in ("data/settings.json", "python/python.exe", "app/../data/x", "/app/x", "app\\..\\data\\x", "app/a:b", "APP/main.py", "Data/x", "backups/x.zip", ".git/x", "app"): no("not a Network Scanner update", self.zip({**self.new, name: b"x"}))
         no("not a Network Scanner update", self.zip({n: c for n, c in self.new.items() if n != "app/main.py"})); self.assertEqual(self.now(), self.old)
-        os.mkdir(os.path.join(self.root, ".git")); no("Update it with Git", self.zip(self.new))
+        os.mkdir(os.path.join(self.root, ".git")); no("made with Git", self.zip(self.new))
+        newest = json.dumps([{"tag_name": "v1.1.0", "assets": [{"name": "Network-Scanner-1.1.0-app-only.zip", "digest": "sha256:" + "0" * 64, "size": 1}]}]).encode()
+        with mock.patch.object(self.u, "_fetch", lambda *a: newest):
+            git = self.u.check(self.root, "1.0.0"); os.rmdir(os.path.join(self.root, ".git")); plain = self.u.check(self.root, "1.0.0")
+        self.assertEqual([(n["gitCopy"], n["canInstall"]) for n in (git, plain)], [(True, False), (False, True)])
     def install(self, files):
         """Installs, then quits the app that was started. Returns what it said about itself, and the exit code."""
         real, said, before = self.u._start, [], signal_now()

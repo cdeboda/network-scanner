@@ -277,7 +277,7 @@ class Scan:
                 "range": label_for(value, self.static, self.dhcp), "ports": [], "portNames": "",
                 "web": "", "hostname": "", "nameSource": "", "netbios": "", "title": "", "server": "",
                 "realm": "", "cert": "", "banner": "", "pjlink": "", "maker": "", "pjModel": "",
-                "upnpModel": "", "smartHome": False, "asked": "", "announced": "", "services": "",
+                "upnpModel": "", "smartHome": False, "rokuTv": False, "asked": "", "announced": "", "services": "",
                 "model": "", "firmware": "", "serial": "", "self": bool(nic and ip == nic["ip"]), "complete": False}
 
     def _describe(self, first):
@@ -334,6 +334,8 @@ class Scan:
                 how.append("Google: " + (", ".join(t for t, yes in (("announces itself", heard["services"]),
                                                                   ("gives its details", google["name"] or google["model"])) if yes) or "no answer"))
             google = google or {"name": "", "model": ""}
+            if re.search(r"\bNVIDIA\b", vendor, re.I):
+                google.pop("firmware", None)  # a Shield answers with the version of its Google Cast program, not its own
             # Many Rokus have another company's network chip, so their own words count too.
             screen, brand = {"name": "", "model": ""}, re.search(
                 r"\b(Roku|Samsung|Vizio)\b", " ".join((vendor, heard["name"], described["name"], described["maker"])), re.I)
@@ -373,6 +375,7 @@ class Scan:
             host["maker"] = info.get("maker", "") or described["maker"] or (brand if screen["model"] else "")
             host["upnpModel"] = smart["model"] or screen["model"] or unifi or virtual.get("model") or heard["model"] or google["model"] or described["model"]
             host["smartHome"] = bool(smart["model"])
+            host["rokuTv"] = bool(screen.get("tv"))
             try:
                 dns = name.result(timeout=6)
             except FutureTimeout:

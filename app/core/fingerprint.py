@@ -539,7 +539,7 @@ def roku(ip, timeout, port=8060):
     name, number = said.get("model-name", ""), said.get("model-number", "")
     return {"name": said.get("user-device-name") or said.get("friendly-device-name", ""),
             "model": "%s (%s)" % (name, number) if name and number and number not in name else name or number,
-            "firmware": said.get("software-version", ""), "serial": _serial(said.get("serial-number"))}
+            "firmware": said.get("software-version", ""), "serial": _serial(said.get("serial-number")), "tv": said.get("is-tv") == "true"}
 
 
 def samsung(ip, timeout, port=8001):

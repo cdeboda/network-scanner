@@ -106,7 +106,7 @@ def _ask(url, use):
 
 
 def _is_source(root):
-    """A Git copy of the source is updated with Git."""
+    """A copy made with Git, which "Install update" leaves alone. The About page says how to change that."""
     return os.path.exists(os.path.join(root, ".git"))
 
 
@@ -121,7 +121,7 @@ def check(root, version):
         return {"newest": newest, "newer": bool(newer), "date": str(release.get("published_at") or "")[:10],
                 "notes": "\n".join("## %s\n%s" % item for item in notes.items()) if len(notes) > 1 else notes.get(newest, ""),
                 "versions": len(notes), "page": PAGE % (PROJECT, newest),
-                "canInstall": bool(_sha(release, "app-only")) and not _is_source(root)}
+                "gitCopy": _is_source(root), "canInstall": bool(_sha(release, "app-only")) and not _is_source(root)}
 
     return _ask(RECENT, describe)
 
@@ -142,7 +142,7 @@ def _get_zip(version, kind, sha, size, tell):
 def download(root, version, wanted, tell=lambda kind, done, size: None):
     """{path: content} of the release that was shown, after checking it. python is in it only when it changed."""
     if _is_source(root):
-        raise UpdateError("This folder is a Git copy of the source. Update it with Git.")
+        raise UpdateError("This copy was made with Git, so it can't update itself. Quit the app, rename the hidden .git folder beside Network Scanner.bat to git-old, and try again.")
     newest, sha, size = _ask(NEWEST, lambda release: (_version(release), *_asset(release, "app-only")))
     if newest != wanted or _parts(newest) <= _parts(version):
         raise UpdateError("The newest release has changed. Choose Check for updates again.")

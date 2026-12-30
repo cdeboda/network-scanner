@@ -44,11 +44,15 @@ def _prints(h, p):
     return 9100 in p or re.search(r"_ipp|_printer|_pdl-datastream", str(h.get("services") or "")) and not p & {22, 445, 3389}
 
 
+ROKU_TV = re.compile(r"Roku[ _-]?TV\b", re.I)
 # How a device answers, for makers whose name alone says little. Each is checked just before the rule named here.
 ANSWERS = (
     ("epson-projector-or-printer", _rule("epson-pjlink", "Epson projector", "Epson that answers PJLink", lambda h, p: h.get("pjlink") and _epson(h))),
     ("epson-projector-or-printer", _rule("maker-prints", "Printer", "Epson or HP that offers printing", lambda h, p: (_epson(h) or _hp(h)) and _prints(h, p))),
     ("display-or-consumer-device", _rule("maker-pjlink", "Projector or display", "Panasonic, Sharp, NEC or Sony that answers PJLink", lambda h, p: h.get("pjlink") and _projects(h))),
+    # Before the maker of the TV, such as TCL or Hisense.
+    ("display-or-consumer-device", _rule("roku-tv", "Roku TV", "Roku that says it is a TV",
+                                         lambda h, p: h.get("rokuTv") or any(ROKU_TV.search(str(h.get(f) or "")) for f in ("announced", "hostname", "model")))),
     # Every TP-Link device would match "Network equipment".
     ("network-equipment", SMART_HOME),
 )

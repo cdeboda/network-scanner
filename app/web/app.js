@@ -1563,7 +1563,8 @@ async function drawAbout() {
       n.notes.trim() && el("details", {}, el("summary", {}, `What's new ${n.versions > 1 ? "since" : "in"} ${n.versions > 1 ? S.version : n.newest}`), ...formatted(n.notes)),
       installing || el("div", { class: "row" }, n.canInstall && el("button", { type: "button", class: "primary", onclick: tryDo(() => installUpdate(n, () => showNewest(n))) }, "Install update"),
         el("a", { href: n.page, target: "_blank", rel: "noreferrer noopener" }, "Open the download page")),
-      !n.canInstall && small("This one can't be installed from here. The steps are under \"Updating\" in the readme below."));
+      !n.canInstall && small(n.gitCopy ? "This copy was made with Git, so it can't update itself. To change that, quit the app, rename the hidden \".git\" folder beside \"Network Scanner.bat\" to \"git-old\", start the app and check again. Your data stays as it is. If you change the code here, update with Git instead."
+        : "This one can't be installed from here. The steps are under \"Updating\" in the readme below."));
   };
   const check = el("button", { type: "button", onclick: tryDo(async () => {
     check.disabled = true; check.textContent = "Checking"; newest.replaceChildren();

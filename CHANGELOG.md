@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.1 - 2026-12-30
+- **Changed:** When a copy made with Git can't update itself, About says so and how to change that.
+- **Changed:** Apple TV, HomePod, Roku TV, TP-Link switches and access points, and Shark and Ninja appliances have their own device types.
+- **Changed:** A ratgdo garage door controller is shown as a garage door opener.
+- **Fixed:** An NVIDIA Shield no longer shows the version of its Google Cast program as its firmware version.
+
 ## 1.25.0 - 2026-12-30
 - **New:** Firmware version is a column you can add to the results under Columns. The exports of scans and of the Devices list have it too.
 - **New:** Scans read the model and software version of Apple TVs, HomePods and other Apple devices that announce AirPlay.
