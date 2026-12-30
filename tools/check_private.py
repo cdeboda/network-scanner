@@ -53,6 +53,13 @@ class Details:
             if len(one) >= SHORTEST and not one.isdigit() and not IP.fullmatch(one):
                 self.names.add(one.lower())
 
+    def serial(self, value):
+        """A serial number can be only digits. Short ones are in every text."""
+        value = str(value).strip()
+        if value.isdigit() and len(value) >= 7:
+            self.names.add(value)
+        self.name(value)
+
     def json(self, value, key="", device=False):
         """Every address anywhere, and the names of devices. Names of rules say nothing about a network."""
         if isinstance(value, dict):
@@ -68,6 +75,8 @@ class Details:
                 self.json(v, key, device)
         elif isinstance(value, str) and value:
             self.text(value)
+            if key == "serial":
+                self.serial(value)
             if key in NAME_KEYS and device or key in ("remark", "building", "profile"):
                 self.name(value)
 
@@ -82,7 +91,7 @@ class Details:
                     if SERIAL.match(str(cell).strip()):
                         serials.add(i)
                     elif i in serials:
-                        self.name(cell)
+                        self.serial(cell)
                     self.text(str(cell))
 
 

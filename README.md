@@ -66,7 +66,7 @@ To see only some devices, choose the filter icon in a column heading, such as Ma
 
 Phones and tablets often use a made-up MAC address and change it, so one can be listed several times. "Hide randomized MACs" leaves them out, except any with a name or notes. They are still scanned and saved.
 
-"Export" saves every device in the profile, with your names, notes and dates, as an Excel or CSV file. It leaves out randomized MACs only while they are hidden.
+"Export" saves every device in the profile, with your names, notes and dates, as an Excel or CSV file. It leaves out randomized MACs only while they are hidden. Exports, saved scans and backups can hold serial numbers, so take care when you share them.
 
 Names and notes follow a device by its MAC address, even when its IP changes. When the MAC cannot be read (another network), they stay with the IP address. Some phones and laptops change their MAC, and then appear as a new device. If one has the same name as an earlier device with a made-up MAC, and the two were never seen at the same time, the app says it is "Probably the same as" that device. This is only a guess, and nothing is merged. Names that many devices share, such as "iPhone", are not used.
 

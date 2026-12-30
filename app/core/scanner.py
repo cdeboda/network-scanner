@@ -278,7 +278,7 @@ class Scan:
                 "web": "", "hostname": "", "nameSource": "", "netbios": "", "title": "", "server": "",
                 "realm": "", "cert": "", "banner": "", "pjlink": "", "maker": "", "pjModel": "",
                 "upnpModel": "", "smartHome": False, "asked": "", "announced": "", "services": "",
-                "model": "", "self": bool(nic and ip == nic["ip"]), "complete": False}
+                "model": "", "firmware": "", "serial": "", "self": bool(nic and ip == nic["ip"]), "complete": False}
 
     def _describe(self, first):
         """Collect the slower details for one device, a few questions at a time."""
@@ -300,6 +300,7 @@ class Scan:
             described = asks.submit(fp.upnp, ip, 1.5) if polite else None
             vendor = first.get("vendor") or ""
             smart = asks.submit(fp.tplink, ip, 1.8) if polite and re.search(r"\bTP-?Link\b", vendor, re.I) else None
+            unifi = asks.submit(self._shout, "ubiquiti", ip) if polite and re.search(r"\bUbiquiti\b", vendor, re.I) else None
             google = asks.submit(fp.google_device, ip, 2) if polite and re.search(r"\b(Google|Nest Labs)\b", vendor, re.I) else None
             greetings = [(p, asks.submit(fp.greeting, ip, p, 1.2)) for p in (23, 22) if polite and p in ports]
             projector = asks.submit(fp.pjlink, ip, 2) if polite and 4352 in ports else None
@@ -324,6 +325,10 @@ class Scan:
                 how.append("TP-Link: " + ("answered " + smart["how"] if smart["model"] else
                                                "no answer" + (", port 9999 is closed" if smart["how"] else "")))
             smart = smart or {"name": "", "model": ""}
+            if unifi:
+                unifi = unifi.result()
+                host["firmware"], unifi = unifi.get("firmware", ""), unifi.get("model", "")
+                how.append("Ubiquiti: " + ("answered the network-wide question" if unifi else "no answer"))
             if google:
                 google = google.result()
                 how.append("Google: " + (", ".join(t for t, yes in (("announces itself", heard["services"]),
@@ -331,11 +336,16 @@ class Scan:
             google = google or {"name": "", "model": ""}
             # Many Rokus have another company's network chip, so their own words count too.
             screen, brand = {"name": "", "model": ""}, re.search(
-                r"\b(Roku|Samsung)\b", " ".join((vendor, heard["name"], described["name"], described["maker"])), re.I)
+                r"\b(Roku|Samsung|Vizio)\b", " ".join((vendor, heard["name"], described["name"], described["maker"])), re.I)
             if polite and brand and not self.stop.is_set():
                 brand = brand.group(1).title()
-                screen = (fp.roku if brand == "Roku" else fp.samsung)(ip, 2)
+                screen = {"Roku": fp.roku, "Samsung": fp.samsung, "Vizio": fp.vizio}[brand](ip, 2)
                 how.append(brand + ": " + ("gives its details" if screen["model"] else "no answer"))
+            paper = {}
+            if polite and ("_ipp._tcp" in heard["services"] or {515, 9100} & set(ports)) and not self.stop.is_set():
+                paper = fp.printer(ip, 2)
+            host["firmware"] = host["firmware"] or smart.get("firmware") or screen.get("firmware") or paper.get("firmware") or ""
+            host["serial"] = screen.get("serial") or paper.get("serial") or ""
             host["asked"] = ". ".join(how)
             if not self.stop.is_set():
                 # Something was listening but said nothing: ask once more, on its own.
@@ -350,7 +360,7 @@ class Scan:
             host["services"] = heard["services"]
             host["announced"] = heard["name"] or google["name"] or smart["name"] or screen["name"] or described["name"]
             host["maker"] = info.get("maker", "") or described["maker"] or (brand if screen["model"] else "")
-            host["upnpModel"] = smart["model"] or screen["model"] or heard["model"] or google["model"] or described["model"]
+            host["upnpModel"] = smart["model"] or screen["model"] or unifi or heard["model"] or google["model"] or described["model"]
             host["smartHome"] = bool(smart["model"])
             try:
                 dns = name.result(timeout=6)

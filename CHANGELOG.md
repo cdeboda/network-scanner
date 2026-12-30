@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.0 - 2026-12-29
+- **New:** Scans read the model of UniFi cameras, consoles and other Ubiquiti devices that give it without a sign-in. The question goes to the whole local network, so it works for devices on the same network as this computer.
+- **New:** The device window shows the firmware version of UniFi, Kasa, Roku and Vizio devices and printers that give it without a sign-in.
+- **New:** Scans keep the serial number of Roku devices, Vizio TVs and printers that give it without a sign-in. It is in the device window and the exports, and you can add it to the results under Columns.
+- **New:** Scans ask Vizio TVs for their model. Before, it was only known when the TV announced itself as a Chromecast.
+- **New:** UniFi cameras, consoles, access points and switches get their device type from the model. Before, one whose web page didn't identify it was "Network equipment".
+- **Changed:** The app comes with Python 3.14. Python 3.13 no longer gets ready-made security updates for Windows. Because of this, the update downloads the full zip.
+- **Changed:** The progress of an update stays in view when you close Settings.
+- **Fixed:** The Devices list keeps the last known model of a device that doesn't give it in a later scan.
+
 ## 1.23.0 - 2026-12-29
 - **New:** "Install update" shows a progress bar: the download with its size and percentage, the backup of your data, and the restart. The black window shows each step, with a bar for copying the files. You see it from the first update after this version.
 - **Fixed:** The black window no longer shows error text for browser connections that the app itself ends when it stops or updates.

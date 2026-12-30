@@ -144,11 +144,13 @@ class Announce(unittest.TestCase):
             self.assertEqual(fingerprint.announced("127.0.0.1", .2, self.serve(lambda q: junk))["name"], "")
         self.assertIn("Google Cast", CLS.device_type(host("1.1.1.1", **{"services": got["services"]}))[0])
     def test_tplink(self):
-        scramble, ask = fingerprint._tplink_scramble, lambda old, new=None, t=.6: {k: v for k, v in fingerprint.tplink("127.0.0.1", t, (self.serve(old), self.serve(new) if new else 9)).items() if k != "how"}
+        scramble, ask = fingerprint._tplink_scramble, lambda old, new=None, t=.6: {k: v for k, v in fingerprint.tplink("127.0.0.1", t, (self.serve(old), self.serve(new) if new else 9)).items() if k not in ("how", "firmware")}
         def old(q):
             self.assertEqual(json.loads(scramble(q, True)), {"system": {"get_sysinfo": {}}})
             return scramble(json.dumps({"system": {"get_sysinfo": {"alias": "Porch Light", "model": "HS200(US)", "latitude_i": 407000, "longitude_i": -740000}}}).encode())
         self.assertEqual(ask(old), {"name": "Porch Light", "model": "HS200"})
+        info = lambda v: fingerprint._tplink_answer(scramble(json.dumps({"system": {"get_sysinfo": {"alias": "Den", "model": "HS200(US)", "sw_ver": v}}}).encode()), True)
+        self.assertEqual([info(v) for v in ("1.1.5 Build 210422 Rel.082129", "1.0.21", "", None, 5, "Build 7")], [("Den", "HS200", v) for v in ("1.1.5", "1.0.21", "", "", "", "")])
         def new(q):
             size, crc = struct.unpack(">H", q[4:6])[0], struct.unpack(">I", q[12:16])[0]; self.assertEqual((size, q[:4]), (len(q) - 16, b"\2\0\0\1"))
             self.assertEqual(crc, zlib.crc32(q[:12] + bytes.fromhex("5A6B7C8D") + q[16:])); self.assertIn("BEGIN PUBLIC KEY", json.loads(q[16:])["params"]["rsa_key"])
@@ -166,7 +168,7 @@ class Announce(unittest.TestCase):
         def device(sock):
             c, _ = sock.accept(); c.recv(999); body = scramble(b'{"system":{"get_sysinfo":{"alias":"Den","model":"HS210(US)"}}}'); c.sendall(struct.pack(">I", len(body)) + body); c.close()
         sock = socket.create_server(("127.0.0.1", 0)); self.addCleanup(sock.close); threading.Thread(target=device, args=(sock,), daemon=True).start()
-        self.assertEqual(fingerprint._tplink_tcp("127.0.0.1", sock.getsockname()[1], 1)[:2], ("Den", "HS210"))
+        self.assertEqual(fingerprint._tplink_tcp("127.0.0.1", sock.getsockname()[1], 1), ("Den", "HS210", "", "on port %d" % sock.getsockname()[1]))
         self.assertIn("smart home", CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="SHIP 2.0"))[0]); self.assertEqual(CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc.", server="nginx"))[0], "Network equipment")
         for m, cert, want in (("BE63", "CN=tplinkdeco.net", "Network"), ("X50-Outdoor", "", "Network"), ("", "CN=tplinkdeco.net", "Network"), ("Archer AX55", "", "Network"), ("EAP670", "", "Network"), ("ZZ900", "", "Kasa or Tapo"), ("", "", "Kasa or Tapo"), ("KS240", "", "Kasa smart switch")):
             self.assertIn(want, CLS.device_type(host("1.1.1.1", vendor="TP-Link Systems Inc", smartHome=True, model=m, cert=cert, ports=[80, 443]))[0], m)
@@ -182,10 +184,35 @@ class Announce(unittest.TestCase):
             def log_message(*a): pass
             def do_GET(self): self.send_response(200 if self.path == "/query/device-info" else 404); self.end_headers(); self.wfile.write(body[0])
         web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
-        for body[0], want in ((b"<device-info><serial-number>X1</serial-number><model-name>Roku Express 4K+</model-name>\n<model-number>3941X2</model-number><user-device-name>Bob &amp; Ann</user-device-name></device-info>", {"name": "Bob & Ann", "model": "Roku Express 4K+ (3941X2)"}),
-                              (b"<model-number>4200X</model-number><user-device-name/>", {"name": "", "model": "4200X"}), (b"\xff<a>", {"name": "", "model": ""})):
+        for body[0], want in ((b"<device-info><serial-number>X1</serial-number><model-name>Roku Express 4K+</model-name>\n<model-number>3941X2</model-number><software-version>16.0.4</software-version><user-device-name>Bob &amp; Ann</user-device-name></device-info>", {"name": "Bob & Ann", "model": "Roku Express 4K+ (3941X2)", "firmware": "16.0.4", "serial": "X1"}),
+                              (b"<model-number>4200X</model-number><user-device-name/>", {"name": "", "model": "4200X", "firmware": "", "serial": ""}), (b"\xff<a>", {"name": "", "model": "", "firmware": "", "serial": ""})):
             self.assertEqual(fingerprint.roku("127.0.0.1", 1, web.server_port), want)
-        self.assertEqual(fingerprint.roku("127.0.0.1", .5, 9), {"name": "", "model": ""})
+        self.assertEqual(fingerprint.roku("127.0.0.1", .5, 9), {"name": "", "model": "", "firmware": "", "serial": ""})
+    def test_printer(self):
+        """Only the serial number and firmware are read from an IPP answer, and nothing from a damaged one or a placeholder."""
+        field = lambda tag, name, value: struct.pack(">BH", tag, len(name)) + name + struct.pack(">H", len(value)) + value; body, asked = [b""], []
+        answer = lambda device, firmware=b"6.28.3.30-202601": struct.pack(">BBHI", 2, 0, 0, 1) + b"\x01" + field(0x47, b"attributes-charset", b"utf-8") + b"\x04" + field(0x41, b"printer-device-id", device) + field(0x41, b"printer-firmware-string-version", firmware) + b"\x03"
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_POST(self): asked.append((self.path, self.rfile.read(int(self.headers["Content-Length"])))); self.send_response(200); self.end_headers(); self.wfile.write(body[0])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
+        for body[0], want in ((answer(b"MFG:HP;MDL:HP LaserJet;SN:ABC123;"), ("ABC123", "6.28.3.30")), (answer(b"MFG:X;SN:0000000000;", b""), ("", "")), (answer(b"MFG:X;SERN: Q7 ;"), ("Q7", "6.28.3.30")), (answer(b"nothing"), ("", "6.28.3.30")), (answer(b"SN:ABC123;")[:60], ("", "")), (b"", ("", "")), (b"<html>", ("", "")), (os.urandom(300), None)):
+            got = fingerprint.printer("127.0.0.1", 1, web.server_port)
+            if want: self.assertEqual((got["serial"], got["firmware"]), want)
+        self.assertEqual(asked[0][0], "/ipp/print"); self.assertEqual(asked[0][1][:4], b"\x02\0\0\x0b"); self.assertIn(b"printer-device-id", asked[0][1]); self.assertEqual(fingerprint.printer("127.0.0.1", .5, 9), {"serial": "", "firmware": ""})
+    def test_vizio(self):
+        """Only the model, firmware and serial number are read. An answer of another shape gives nothing."""
+        body = [b""]
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_GET(self): self.send_response(200 if self.path == "/state/device/deviceinfo" else 404); self.end_headers(); self.wfile.write(body[0])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
+        plain = lambda ip, port, timeout, context: http.client.HTTPConnection(ip, port, timeout=timeout)
+        whole = {"ITEMS": [{"VALUE": {"CAST_NAME": "Den", "MODEL_NAME": "X55-A1", "SYSTEM_INFO": {"SERIAL_NUMBER": "S1", "MODEL_NAME": "X55-A1", "VERSION": "2.6.5.0-1"}}}]}
+        with mock.patch.object(fingerprint.http.client, "HTTPSConnection", plain):
+            for body[0], want in ((json.dumps(whole).encode(), ("X55-A1", "2.6.5.0-1", "S1")), (b'{"ITEMS": [{"VALUE": {"MODEL_NAME": "X55-A1"}}]}', ("X55-A1", "", "")), *((junk, ("", "", "")) for junk in (b'{"ITEMS": [{"VALUE": 5}]}', b'{"ITEMS": 5}', b"[]", b"<html>"))):
+                self.assertEqual(fingerprint.vizio("127.0.0.1", 1, web.server_port), {"name": "", "model": want[0], "firmware": want[1], "serial": want[2]})
+        self.assertEqual(fingerprint.vizio("127.0.0.1", .5, 9)["model"], "")
     def test_samsung_and_printers(self):
         body = [b""]
         class H(http.server.BaseHTTPRequestHandler):
@@ -202,6 +229,29 @@ class Announce(unittest.TestCase):
         self.assertEqual((got["name"], got["model"]), ("Office", "EPSON ET-27"))
         t = lambda **k: CLS.device_type(host("1.1.1.1", vendor="Ubiquiti Inc", ports=[80, 443], **k))[0]
         self.assertEqual([t(title="UniFi Protect"), t(cert="OU=devint, CN=camera.ubnt.dev"), t(title="UniFi OS"), t(cert="CN=unifi.local"), t()], ["UniFi Protect camera"] * 2 + ["UniFi console"] * 2 + ["Network equipment"])
+    def test_ubiquiti(self):
+        """Only the model is read from an answer, and nothing from one that is damaged, empty or just the question."""
+        field = lambda kind, text: struct.pack(">BH", kind, len(text)) + text; answer = lambda *f, v=1, c=0: struct.pack(">BBH", v, c, len(b"".join(f))) + b"".join(f); read = lambda data: fingerprint._ubiquiti_answer(data).get("model", "")
+        camera = answer(field(1, b"\0\x14\x22\x0a\x0a\x01"), field(3, b"UVC.S5L.v5.6.27.67.a1b2c3d.250101.1200"), field(0x0B, b"Porch"), field(0x0C, b"UVC G5 Turret Ultra"), field(0x10, b"\xa5\x9c"))
+        self.assertEqual([read(x) for x in (camera, answer(field(0x0C, b"UNVRINS")), answer(field(0x0C, b"N5N"), field(0x14, b"NanoStation M5\0")), answer(field(0x15, b"UCK-v2"), v=2, c=6), answer(field(0x0C, b"NEW1")))], ["UVC G5 Turret Ultra", "UniFi NVR Instant", "NanoStation M5", "UCK-v2", "NEW1"])
+        self.assertEqual({read(x) for x in (b"", b"\x01", *fingerprint.UBIQUITI_QUESTIONS, camera[:-1], b"\x09" + camera[1:], answer(field(0x0B, b"Porch")), answer(b"\x0c\0\x50UVC"), answer(field(0x0C, b"")), b"<html>")}, {""}); [read(os.urandom(i % 90)) for i in range(3000)]
+        sent = []; heard = [(camera, ("10.1.0.5", 10001)), (fingerprint.UBIQUITI_QUESTIONS[0], ("10.1.0.6", 5)), (answer(field(0x0C, b"later")), ("10.1.0.5", 10001))]
+        class Sock:
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def sendto(self, data, to): sent.append((data, to))
+            def recvfrom(self, size):
+                if heard: return heard.pop(0)
+                time.sleep(.02); raise TimeoutError
+            def __getattr__(self, name): return lambda *a: None
+        with mock.patch.object(fingerprint.socket, "socket", lambda *a: Sock()): got = fingerprint.shout({"ip": "10.1.0.9", "last": n.ip_int("10.1.0.255")}, "ubiquiti", .1)
+        self.assertEqual(got, {"10.1.0.5": {"model": "UVC G5 Turret Ultra", "firmware": "5.6.27"}}); self.assertEqual(set(sent), {(q, (to, 10001)) for q in fingerprint.UBIQUITI_QUESTIONS for to in ("10.1.0.255", "255.255.255.255")})
+        t = lambda **k: CLS.device_type(host("1.1.1.1", vendor="Ubiquiti Inc", ports=[80, 443], **k))[0]
+        self.assertEqual([t(title="UniFi Protect", model="UVC G5 Turret Ultra"), t(title="UniFi OS", model="UniFi NVR Instant")], ["UniFi Protect camera", "UniFi console"])
+        self.assertEqual([fingerprint._ubiquiti_answer(answer(field(3, v), field(0x0C, b"X")))["firmware"] for v in (b"6.1.7", b"BZ.mt7621_6.6.65+15248.240109.0928", b"XW.ar934x.v6.1.7.32555", b"1.2", b"unknown", b"")], ["6.1.7", "6.6.65", "6.1.7", "", "", ""])
+        for w, models in (("UniFi Protect camera", ("UVC G5 Turret Ultra", "G4 Doorbell Pro")), ("UniFi console", ("UniFi NVR Instant", "UNVR", "UDMPRO", "UCK-G2")), ("UniFi access point", ("U6-Pro", "U7PG2", "UAP-AC-Lite", "UAL6")), ("UniFi switch", ("USW-24-PoE", "US8P60", "USMINI")), ("Network equipment", ("UXG", "NanoStation M5", "USP-Plug", ""))):
+            for m in models: self.assertEqual(t(model=m), w, m)
+        self.assertNotIn("UniFi", CLS.device_type(host("1.1.1.1", vendor="Samsung Electronics", model="U7 Class"))[0])
     def test_upnp(self):
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(*a): pass
@@ -300,6 +350,12 @@ class Known(unittest.TestCase):
         see(1, "10.0.0.0/24", "10.0.0.2", "10.0.0.10"); see(2, "10.0.0.10", "10.0.0.10"); self.assertEqual(ips(), ["10.0.0.2", "10.0.0.10"])
         see(3, "10.0.0.0/24", "10.0.0.10", state="cancelled"); self.assertEqual(ips(), ["10.0.0.2", "10.0.0.10"]); see(4, "10.0.0.0/24", "10.0.0.10"); self.assertEqual(ips(), ["10.0.0.10"])
         see(5, "10.0.0.99", "10.0.0.99"); self.assertEqual(ips(), ["10.0.0.99"])
+    def test_model_is_kept(self):
+        """A device that misses the question once keeps its model. One known only by its address does not."""
+        d = devices.Devices(os.path.join(tempfile.mkdtemp(), "d.json"), []); see = lambda day, mac, **k: d.add({"started": "2026-12-0%dT10:00:00" % day, "state": "done", "profileKey": "a", "hosts": [host("10.1.0.5", mac, **k)]})
+        for mac, kept in (("00-14-22-0A-0A-01", "HS200"), ("", None)):
+            see(1, mac, model="HS200", serial="S1" if mac else "", hostname="den"); see(2, mac); got = [x for x in d.known("a") if x["mac"] == mac][0]; self.assertEqual((got.get("model"), got.get("serial"), got.get("hostname")), (kept, kept and "S1", None))
+        see(3, "00-14-22-0A-0A-01", model="HS220"); self.assertEqual([x["model"] for x in d.known("a") if x["mac"]], ["HS220"])
     def test_likely_same(self):
         d = devices.Devices(os.path.join(tempfile.mkdtemp(), "devices.json"), iter(())); mac = lambda i: "DA-00-00-00-00-%02X" % i
         def see(day, *found): d.add(rec([host("10.0.0.%d" % i, m, hostname=name, **k) for i, m, name, k in found], started="2026-12-%02dT10:00:00" % day, profileKey="a"))
@@ -606,11 +662,11 @@ class Web(unittest.TestCase):
             for _ in range(2): self.assertEqual(self.call("/api/update", {"version": "9.9.9"})[0], 400)
         self.assertEqual(seen, [{}, {"step": "app-only", "done": 5, "size": 10}, {"step": "backup"}] * 2); self.assertEqual((self.app.closed, self.app.update), ("", None))
     def test_devices_export(self):
-        r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
+        r = rec([host("10.66.0.9", "00-14-22-0A-0A-01", hostname="=cmd|x", model="M1", serial="SN-77"), host("10.66.0.5", "DA-14-22-0A-0A-02"), host("10.66.0.7", "DA-14-22-0A-0A-03")], rng="10.66.0.0/24", id="20261204-000000-001", profileKey="general")
         self.app.store.save_scan(r); self.app.devices.add(r); known = json.loads(self.call("/api/devices?profile=general")[1]); mine = next(d for d in known if d["ip"] == "10.66.0.7")
         self.call("/api/device", {"id": mine["id"], "name": "My iPad", "note": ""}); get = lambda: load_workbook(io.BytesIO(self.call("/api/export/devices.xlsx?profile=general")[1]))
         book = get(); rows = [x for x in book["Devices"].iter_rows(values_only=True)]; self.assertEqual(rows[0][:4], ("IP", "Custom Name", "MAC Address", "MAC Manufacturer")); self.assertEqual(len(rows), len(known) + 1)
-        ips = [x[0] for x in rows[1:] if x[0].startswith("10.66.")]; self.assertEqual(ips, ["10.66.0.5", "10.66.0.7", "10.66.0.9"]); row = next(x for x in rows if x[0] == "10.66.0.9"); self.assertIn("=cmd|x", row); self.assertEqual(row[-1], "2026-12-21 10:00:00")
+        ips = [x[0] for x in rows[1:] if x[0].startswith("10.66.")]; self.assertEqual(ips, ["10.66.0.5", "10.66.0.7", "10.66.0.9"]); row = next(x for x in rows if x[0] == "10.66.0.9"); self.assertIn("=cmd|x", row); self.assertEqual(row[rows[0].index("Serial Number")], "SN-77"); self.assertEqual(row[-1], "2026-12-21 10:00:00")
         self.assertTrue(all(c.data_type != "f" for line in book["Devices"].iter_rows() for c in line))
         self.call("/api/settings", {"hideRandom": True}); book = get(); self.call("/api/settings", {"hideRandom": False}); self.assertEqual([x[0] for x in book["Devices"].iter_rows(values_only=True) if x[0].startswith("10.66.")], ["10.66.0.7", "10.66.0.9"])
         self.assertIn("Left out", [x[0] for x in book["About this list"].iter_rows(values_only=True)]); self.assertEqual(self.call("/api/export/devices.xlsx?profile=nope")[0], 200)

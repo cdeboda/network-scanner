@@ -12,9 +12,11 @@ import concurrent.futures
 import hashlib
 import io
 import json
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import zipfile
@@ -30,6 +32,22 @@ PRETEND = '''
 def _fetch(url, kind, limit, seconds, arrived=None):  # added by tools/update_check.py, in this copy only
     with open(os.path.join(%r, url.split("/")[-1]), "rb") as handle:
         return winhttp._body(handle.read, limit, arrived)
+
+
+class _Copied:  # what the black window shows as error text also goes to a file
+    def __init__(self, shown):
+        self.shown = shown
+
+    def write(self, text):
+        with open(%r, "a", encoding="utf-8") as copy:
+            copy.write(text)
+        return self.shown.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self.shown, name)
+
+
+sys.stderr = _Copied(sys.stderr)
 '''
 
 
@@ -76,6 +94,38 @@ def launch(install):
     return subprocess.Popen([str(install / "Network Scanner.bat"), "--no-browser"], cwd=install, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
+class Browser:
+    """Connections like those of an open page: one that waits, and one that keeps asking how far the update is."""
+    def __init__(self, port):
+        self.closed, self.asked = threading.Event(), 0
+        self.waiting = self.connect(port)
+        self.ask(self.waiting, "hello")
+        self.thread = threading.Thread(target=self.poll, args=(port,), daemon=True)
+        self.thread.start()
+
+    @staticmethod
+    def connect(port):
+        return socket.create_connection(("127.0.0.1", port), 10)
+
+    @staticmethod
+    def ask(connection, name):
+        connection.sendall(("GET /api/%s HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n" % name).encode())
+        return connection.recv(65536)
+
+    def poll(self, port):
+        try:
+            with self.connect(port) as connection:
+                while not self.closed.wait(0.02) and self.ask(connection, "update"):
+                    self.asked += 1
+        except OSError:
+            pass  # the app ended the connection, as it should
+
+    def close(self):
+        self.closed.set()
+        self.thread.join(15)
+        self.waiting.close()
+
+
 def cut_off(install):
     """Whether the updater stopped halfway: its mark is there, and it no longer holds its file open."""
     mark = install / UNFINISHED
@@ -105,8 +155,8 @@ def program_files(install):
 def case(name, files, change, version, damaged=False, hold=None, cut=False):
     """Install the release that change() makes, then compare. version is the one that must run afterwards."""
     with temporary() as folder:
-        install, web = folder / "Network Scanner", folder / "web"
-        old = {**files, "app/core/updates.py": files["app/core/updates.py"] + (PRETEND % str(web) + CUT * cut).encode(), "app/dropped.py": b"x"}
+        install, web, errors = folder / "Network Scanner", folder / "web", folder / "errors.txt"
+        old = {**files, "app/core/updates.py": files["app/core/updates.py"] + (PRETEND % (str(web), str(errors)) + CUT * cut).encode(), "app/dropped.py": b"x"}
         new = {**files, "app/VERSION.txt": (NEXT + "\r\n2099-01-01\r\n").encode(), **change}
         write_files(old, install)
         (install / "data").mkdir()
@@ -118,7 +168,8 @@ def case(name, files, change, version, damaged=False, hold=None, cut=False):
             ask(address, "api/settings", b'{"theme": "dark"}')
             shown = json.loads(ask(address, "api/newest", b"{}"))
             need(shown["newer"] and shown["canInstall"], "The new release isn't offered")
-            before = hello(int(address.rsplit(":", 1)[1].strip("/")))["started"]
+            port = int(address.rsplit(":", 1)[1].strip("/"))
+            before, browser = hello(port)["started"], Browser(port)
             held = open(install / hold, "rb") if hold else None  # Windows then refuses to delete it
             try:
                 try:
@@ -140,8 +191,10 @@ def case(name, files, change, version, damaged=False, hold=None, cut=False):
 
                 address = wait_for(again, 240, "The app didn't start again")
             finally:
+                browser.close()
                 if held:
                     held.close()
+            need(browser.asked, "The page never heard how far the update was")
             need(json.loads(ask(address, "api/state"))["version"] == version, "The wrong version runs")
             wait_for(lambda: not (install / UNFINISHED).exists(), 20, "The mark of an unfinished update is still there")
             need(json.loads(ask(address, "api/settings", b"{}"))["theme"] == "dark", "The data changed")
@@ -158,6 +211,8 @@ def case(name, files, change, version, damaged=False, hold=None, cut=False):
                 ask(address, "api/quit", b"{}")
                 wait_for(lambda: not address_of(install), 30, "The app didn't quit")
                 patiently(lambda p: p.open("r+b").close(), install / "python" / "python.exe")
+        text = errors.read_text(encoding="utf-8") if errors.exists() else ""
+        need("Traceback" not in text, "The black window showed error text: %s" % (text.strip().splitlines() or [""])[-1])
         print("OK: %s" % name, flush=True)
 
 

@@ -1,4 +1,4 @@
-"""Try a release on a copy of the data, then install it. Standard library only; needs git and Python 3.13.
+"""Try a release on a copy of the data, then install it. Standard library only; needs git and Python 3.13 or newer.
 
     python tools/install.py start-check --zip FULL_ZIP --install DIR   start the new version on a copy of the data
     python tools/install.py install     --zip FULL_ZIP --install DIR   the same, then back up the data and install

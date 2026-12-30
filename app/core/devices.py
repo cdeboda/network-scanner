@@ -11,7 +11,7 @@ from .netutil import contains, ip_int, is_local_mac, norm_mac
 from .rules import FIELDS
 from .store import StoreError, read_json, set_aside, write_json
 
-KEEP = tuple(f for f in FIELDS if f != "vendor") + ("ports", "pjlink", "web", "range", "asked")
+KEEP = tuple(f for f in FIELDS if f != "vendor") + ("ports", "pjlink", "web", "range", "asked", "firmware", "serial")
 
 # Names that a router makes up from the address, or that many devices share.
 NO_NAME = re.compile(r"\d{1,3}[-_.]\d{1,3}[-_.]\d{1,3}|^(dhcp|host|client|ip|device|unknown|localhost|android|iphone|ipad|"
@@ -56,7 +56,12 @@ class Devices:
                 if moment >= seen["last"]:
                     seen["last"] = moment
                     entry["mac"] = host["mac"]
+                    # A device that misses the question for its model or serial number still has them. Without a MAC address it may be another device.
+                    before = entry.get("info", {}) if key.startswith("mac:") else {}
                     entry["info"] = {k: host[k] for k in KEEP if host.get(k)}
+                    for k in ("model", "serial"):
+                        if before.get(k):
+                            entry["info"].setdefault(k, before[k])
             if seen["last"] == max([when] + [h.get("checked") or "" for h in hosts]):
                 answered = {h["ip"] for h in hosts}
                 # A device can have several addresses. Those that were not contacted this time still count.

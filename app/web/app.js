@@ -527,9 +527,10 @@ const COLUMNS = [
   ["announced", "Announced name", true],
   ["type", "Device type", true], ["range", "Static or DHCP", true], ["change", "Since last scan", true], ["web", "Web page", true],
   ["portNames", "Open ports", false], ["title", "Page title", false], ["server", "Web server", false], ["cert", "Certificate", false],
-  ["banner", "Service greeting", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
+  ["banner", "Service greeting", false], ["serial", "Serial number", false], ["foundBy", "Found by", false], ["note", "My notes", false], ["ttl", "TTL", false], ["rtt", "Response (ms)", false]
 ];
-const hidden = () => new Set(S.settings.hiddenColumns || COLUMNS.filter(c => !c[2]).map(c => c[0]));
+// Serial numbers are private, so that column is only there when it was ticked, also for someone who chose columns before it existed.
+const hidden = () => new Set([...S.settings.hiddenColumns || COLUMNS.filter(c => !c[2]).map(c => c[0]), ...forced().has("serial") ? [] : ["serial"]]);
 // A phone that changes its made-up MAC address looks like a new device. This is the one it probably was, or is now.
 const likelyText = h => h.likely && `${h.likely.name} (${h.likely.ip}), ${h.likely.newer ? "first" : "last"} seen ${when(h.likely.when)}`;
 const changeOf = h => scan.previous?.changes[h.ip] || "";
@@ -676,7 +677,7 @@ function drawColumns() {
   $("#columns > div").replaceChildren(...ordered("hosts", COLUMNS).map(([key, label]) => el("label", { class: "check" },
     el("input", { type: "checkbox", checked: isShown(key), onchange: tryDo(async e => {
       const off = hidden(), on = forced();
-      if (e.target.checked) { off.delete(key); if (!hasData(key)) on.add(key); }
+      if (e.target.checked) { off.delete(key); if (!hasData(key) || key === "serial") on.add(key); }
       else { off.add(key); on.delete(key); }
       S.settings = await api("/api/settings", { hiddenColumns: [...off], shownColumns: [...on] });
       drawResults();
@@ -781,7 +782,7 @@ function showDevice(h, naming = false) {
   name.oninput = () => { check(); if (use) use.hidden = name.value.trim() === offer; };
   name.oninput();
   const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && h.hostname + (h.nameSource ? ` (${h.nameSource})` : "")],
-    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
+    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Firmware version", h.firmware], ["Serial number", h.serial], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
     ["Probably the same as", h.likely && el("span", {}, likelyText(h), el("div", { class: "muted" }, "Same name, a made-up MAC address on both, and never seen at the same time. This is a guess."))],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
     ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
@@ -949,7 +950,7 @@ function drawDevices() {
   tidyPicks("devices", listed);
   const rows = listed.filter(d => {
     if (!passes("devices", d)) return false;
-    const text = [d.myName, d.note, ...d.ips, d.mac, d.vendor, d.hostname, d.announced, d.model, d.type].join(" ").toLowerCase();
+    const text = [d.myName, d.note, ...d.ips, d.mac, d.vendor, d.hostname, d.announced, d.model, d.serial, d.type].join(" ").toLowerCase();
     return words.every(w => text.includes(w));
   });
   const byIp = (a, b) => ipNumber(a.ip) - ipNumber(b.ip);
@@ -1341,6 +1342,7 @@ const closeSettings = tryDo(async () => {
     if (!await ask("Discard unsaved changes?", `You have changes in ${labels} that are not saved.`, "Discard changes", "Keep editing")) return openSection(names.includes(section) ? section : names[0]);
   }
   $("#settings").close(); outline(); drawSetup();
+  if (installing) $("#updating").replaceChildren(installing);  // About takes it back when it is opened again
   const tab = $("nav [aria-selected=true]").dataset.tab;
   if (tab !== "scan") openTab(tab);  // show what the new settings changed
 });
@@ -1520,7 +1522,7 @@ async function installUpdate(n, redraw) {
     }
   })();
   try { before = (await api("/api/update", { version: n.newest })).started; }
-  catch (e) { installing = null; tryDo(drawAbout)(); throw e; }
+  catch (e) { installing.remove(); installing = null; tryDo(drawAbout)(); throw e; }
   finally { waiting = false; }
   show("Replacing the program files and restarting");
   const text = el("p", {}, "This takes a moment. Keep the black window open. If this version has a newer Python, a new black window takes over.");
@@ -1848,7 +1850,7 @@ function drawScanSettings() {
         number("tcpTimeout", "Port wait (ms)"), number("fallbackTimeout", "Quick port wait (ms)"), number("webTimeout", "Web page wait (ms)")),
       check("extraCheck", "Check silent addresses once more (slower)")),
     panel("What to ask devices", text("ports", "Ports to check"),
-      check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, Google, Nest, Roku and Samsung TVs). The app never signs in or changes a device.")),
+      check("askDevices", "Read the names and greetings devices offer (SSH, Telnet, PJLink, Bonjour, UPnP, Kasa, Tapo, UniFi, Google, Nest, Roku, Samsung and Vizio TVs, printers). The app never signs in or changes a device.")),
     panel("Your Excel list", text("reservedWords", "Words that mark a row in your list as reserved or not deployed")),
     footer(el("button", { class: "primary", "data-save": "scan", onclick: tryDo(async () => {
       S.settings = await api("/api/settings", Object.fromEntries($$("[data-s]", box).map(i => [i.dataset.s, read(i.dataset.s)])));
