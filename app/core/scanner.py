@@ -8,7 +8,7 @@ from datetime import datetime
 
 from . import fingerprint as fp
 from . import osnet
-from .netutil import contains, count, fmt_mac, int_ip, ip_int, merge, parse_ranges, range_text, subtract
+from .netutil import contains, count, fmt_mac, int_ip, ip_int, merge, norm_mac, parse_ranges, range_text, subtract
 from .rules import model_from
 
 FALLBACK_PORTS = (80, 443, 445, 22, 9100)
@@ -311,7 +311,7 @@ class Scan:
             host.update(page.result())
             texts = {p: job.result() for p, job in greetings}
             info = projector.result() if projector else {}
-            heard = heard.result() if heard else {"host": "", "name": "", "services": "", "model": ""}
+            heard = heard.result() if heard else dict(fp.SILENT)
             described = described.result() if described else {"name": "", "maker": "", "model": ""}
             if polite and not heard["name"]:
                 loud = self._shout("names", ip)
@@ -344,8 +344,11 @@ class Scan:
             paper = {}
             if polite and ("_ipp._tcp" in heard["services"] or {515, 9100} & set(ports)) and not self.stop.is_set():
                 paper = fp.printer(ip, 2)
-            host["firmware"] = host["firmware"] or smart.get("firmware") or screen.get("firmware") or paper.get("firmware") or ""
-            host["serial"] = screen.get("serial") or paper.get("serial") or ""
+            host["firmware"] = host["firmware"] or smart.get("firmware") or screen.get("firmware") or paper.get("firmware") or google.get("firmware") or heard["firmware"]
+            serial = screen.get("serial") or paper.get("serial") or heard["serial"]
+            if brand == "Samsung" and screen["model"] and not serial and not self.stop.is_set():
+                serial = fp.samsung_serial(ip, 2)
+            host["serial"] = "" if norm_mac(serial) and norm_mac(serial) == norm_mac(host["mac"]) else serial
             host["asked"] = ". ".join(how)
             if not self.stop.is_set():
                 # Something was listening but said nothing: ask once more, on its own.

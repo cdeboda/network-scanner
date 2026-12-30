@@ -386,7 +386,7 @@ def shout(nic, kind, seconds):
                 except (TimeoutError, ConnectionResetError):
                     continue
                 if kind == "names":
-                    answer, names = heard.setdefault(ip, ({"host": "", "name": "", "services": "", "model": ""}, {}))
+                    answer, names = heard.setdefault(ip, (dict(SILENT), {}))
                     try:
                         _read_announcement(data, None, names, answer)
                     except (IndexError, ValueError, struct.error):
@@ -408,29 +408,32 @@ def shout(nic, kind, seconds):
     return heard
 
 
-def google_device(ip, timeout):
-    """Read the name and model that a Google or Nest speaker, display or Chromecast gives without a login."""
-    for port, secure in ((8443, True), (8008, False)):
+def google_device(ip, timeout, ports=((8443, True), (8008, False))):
+    """Read the name, model and firmware that a Google or Nest speaker, display or Chromecast gives without a login."""
+    for port, secure in ports:
         kind = http.client.HTTPSConnection if secure else http.client.HTTPConnection
         conn = kind(ip, port, timeout=timeout, **({"context": _tls_context()} if secure else {}))
         try:
-            conn.request("GET", "/setup/eureka_info?params=name,device_info", headers={"Connection": "close"})
+            conn.request("GET", "/setup/eureka_info?params=name,device_info,build_info", headers={"Connection": "close"})
             reply = conn.getresponse()
             info = json.loads(reply.read(65536)) if reply.status == 200 else {}
             model = clean((info.get("device_info") or {}).get("model_name"), 60)
             name = clean(info.get("name"), 80)
             if model or name:
-                return {"name": name, "model": model}
+                version = re.match(r"\d+(\.\d+)+", str((info.get("build_info") or {}).get("cast_build_revision") or ""))  # of "1.68.cast_..."
+                return {"name": name, "model": model, "firmware": version.group() if version else ""}
         except (OSError, http.client.HTTPException, ValueError, AttributeError, TypeError, RecursionError):
             pass
         finally:
             conn.close()
-    return {"name": "", "model": ""}
+    return {"name": "", "model": "", "firmware": ""}
 
 
 def _serial(value):
-    """A serial number, or "" for a placeholder such as "00000000"."""
+    """A serial number, or "" for a placeholder such as "00000000" and for a made-up ID."""
     text = clean(value, 60)
+    if re.fullmatch(r"(?i)(uuid:)?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", text):
+        return ""
     return text if re.search(r"[1-9A-Za-z]", text) and text.lower() not in ("unknown", "none", "n/a", "not set") else ""
 
 
@@ -503,6 +506,21 @@ def samsung(ip, timeout, port=8001):
         return {"name": "", "model": ""}
     finally:
         conn.close()
+
+
+def samsung_serial(ip, timeout, port=9197):
+    """Read the serial number in the description a Samsung TV has for other players at home."""
+    conn = http.client.HTTPConnection(ip, port, timeout=timeout)
+    try:
+        conn.request("GET", "/dmr", headers={"Connection": "close"})
+        reply = conn.getresponse()
+        text = reply.read(65536).decode("utf-8", "replace") if reply.status == 200 else ""
+    except (OSError, http.client.HTTPException):
+        text = ""
+    finally:
+        conn.close()
+    found = re.search(r"<serialNumber>([^<]*)</serialNumber>", text)
+    return _serial(html.unescape(found.group(1))) if found else ""
 
 
 def vizio(ip, timeout, port=7345):
@@ -578,6 +596,9 @@ NAMED_SERVICES = ("_googlecast._tcp.local", "_airplay._tcp.local", "_sonos._tcp.
                   "_spotify-connect._tcp.local", "_raop._tcp.local")
 
 
+SILENT = {"host": "", "name": "", "services": "", "model": "", "firmware": "", "serial": ""}  # nothing announced
+
+
 def _dns_labels(data, pos):
     """Read a DNS name. Returns (labels, position after it)."""
     labels, end = [], None
@@ -597,9 +618,9 @@ def _dns_labels(data, pos):
 def announced(ip, timeout, port=5353):
     """Ask a device directly for its Bonjour (mDNS) names.
 
-    Returns {"host", "name", "services", "model"}. The question goes only to this device.
+    Returns {"host", "name", "services", "model", "firmware", "serial"}. The question goes only to this device.
     """
-    result = {"host": "", "name": "", "services": "", "model": ""}
+    result = dict(SILENT)
     reverse = ".".join(reversed(ip.split("."))) + ".in-addr.arpa"
     query = _names_question((reverse,) + NAMED_SERVICES)
     names = {}
@@ -653,6 +674,15 @@ def _read_announcement(data, reverse, names, result):
             instance = (_dns_labels(data, pos)[0] or [""])[0]
             # AirPlay audio names look like A1B2C3D4E5F6@Kitchen.
             names.setdefault(owner, clean(instance.split("@", 1)[-1]))
+        elif kind == 16 and "._airplay._tcp" in owner:
+            end, item = pos + size, pos
+            while item < end:
+                key, _, value = data[item + 1:item + 1 + data[item]].decode("utf-8", "replace").partition("=")
+                if key.lower() == "serialnumber":
+                    result["serial"] = _serial(value)
+                elif key.lower() == "fv":  # like "p20.T-ABC-2310.0", where the first part is the version of AirPlay
+                    result["firmware"] = clean(re.sub(r"^p\d+\.", "", value), 40)
+                item += 1 + data[item]
         elif kind == 16 and re.search(r"\._(googlecast|ipp|printer)\._tcp", owner):
             cast, end, item = "._googlecast._tcp" in owner, pos + size, pos
             while item < end:  # Cast: the friendly name is fn= and the model is md=. Printers: the model is ty=.

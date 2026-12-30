@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.1 - 2026-12-30
+- **Changed:** Scans also read the serial number and firmware version of Samsung TVs, and of other devices that give them in their AirPlay announcement.
+- **Changed:** The device window also shows the firmware version of Google and Nest speakers.
+
 ## 1.24.0 - 2026-12-29
 - **New:** Scans read the model of UniFi cameras, consoles and other Ubiquiti devices that give it without a sign-in. The question goes to the whole local network, so it works for devices on the same network as this computer.
 - **New:** The device window shows the firmware version of UniFi, Kasa, Roku and Vizio devices and printers that give it without a sign-in.

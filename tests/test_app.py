@@ -139,7 +139,7 @@ class Announce(unittest.TestCase):
         cast = ["_googlecast", "_tcp", "local"]; txt = b"\x05id=ab" + bytes([17]) + b"fn=Living Room TV" + bytes([18]) + b"md=Google Nest Hub"
         body = rr("1.0.0.127.in-addr.arpa".split("."), 12, enc(["tv", "local"])) + rr(cast, 12, enc(["Chromecast-ab"] + cast)) + rr(["Chromecast-ab"] + cast, 16, txt)
         got = fingerprint.announced("127.0.0.1", .4, self.serve(lambda q: struct.pack(">HHHHHH", 0x5053, 0x8400, 0, 3, 0, 0) + body))
-        self.assertEqual(got, {"host": "tv.local", "name": "Living Room TV", "services": "_googlecast._tcp.", "model": "Google Nest Hub"})
+        self.assertEqual(got, {"host": "tv.local", "name": "Living Room TV", "services": "_googlecast._tcp.", "model": "Google Nest Hub", "firmware": "", "serial": ""})
         for junk in (b"", b"\xff" * 40, struct.pack(">HHHHHH", 0, 0, 0, 1, 0, 0) + b"\xc0\x0c"):
             self.assertEqual(fingerprint.announced("127.0.0.1", .2, self.serve(lambda q: junk))["name"], "")
         self.assertIn("Google Cast", CLS.device_type(host("1.1.1.1", **{"services": got["services"]}))[0])
@@ -200,6 +200,30 @@ class Announce(unittest.TestCase):
             got = fingerprint.printer("127.0.0.1", 1, web.server_port)
             if want: self.assertEqual((got["serial"], got["firmware"]), want)
         self.assertEqual(asked[0][0], "/ipp/print"); self.assertEqual(asked[0][1][:4], b"\x02\0\0\x0b"); self.assertIn(b"printer-device-id", asked[0][1]); self.assertEqual(fingerprint.printer("127.0.0.1", .5, 9), {"serial": "", "firmware": ""})
+    def test_airplay_details(self):
+        """The serial number and firmware in an AirPlay announcement, but no placeholder or made-up ID. A Samsung TV has another page with it."""
+        enc = lambda name: b"".join(bytes([len(p)]) + p.encode() for p in name) + b"\0"; rr = lambda owner, kind, b: enc(owner) + struct.pack(">HHIH", kind, 1, 9, len(b)) + b; air = ["_airplay", "_tcp", "local"]
+        def say(*items):
+            txt = b"".join(bytes([len(i)]) + i for i in items); body = rr(air, 12, enc(["Den"] + air)) + rr(["Den"] + air, 16, txt)
+            got = fingerprint.announced("127.0.0.1", .4, self.serve(lambda q: struct.pack(">HHHHHH", 0x5053, 0x8400, 0, 2, 0, 0) + body)); self.assertEqual(got["name"], "Den"); return got["serial"], got["firmware"]
+        self.assertEqual(say(b"model=X1", b"serialNumber=0ABC3TEST00001X", b"fv=p20.T-ABC-2310.0"), ("0ABC3TEST00001X", "T-ABC-2310.0"))
+        self.assertEqual([say(b"serialNumber=" + v)[0] for v in (b"0000000000", b"", b"12345678-1234-1234-1234-123456789abc", b"\xff\xfe")][:3], ["", "", ""]); self.assertEqual(say(b"flags"), ("", ""))
+        body = [b""]
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_GET(self): self.send_response(200 if self.path == "/dmr" else 404); self.end_headers(); self.wfile.write(body[0])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
+        for body[0], want in ((b"<device><serialNumber>0ABC3TEST00001X</serialNumber></device>", "0ABC3TEST00001X"), (b"<serialNumber></serialNumber>", ""), (b"\xff", "")): self.assertEqual(fingerprint.samsung_serial("127.0.0.1", 1, web.server_port), want)
+        self.assertEqual(fingerprint.samsung_serial("127.0.0.1", .5, 9), "")
+    def test_google_details(self):
+        body = [b""]
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(*a): pass
+            def do_GET(self): self.send_response(200 if self.path.startswith("/setup/eureka_info?") and "build_info" in self.path else 404); self.end_headers(); self.wfile.write(body[0])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=web.serve_forever, daemon=True).start(); self.addCleanup(web.shutdown)
+        full = lambda build: json.dumps({"name": "Den", "device_info": {"model_name": "Google Nest Mini", "mac_address": "x"}, "build_info": build}).encode()
+        for body[0], want in ((full({"cast_build_revision": "1.68.cast_20260101_1000_RC1.1"}), ("Den", "Google Nest Mini", "1.68")), (full(None), ("Den", "Google Nest Mini", "")), (full({"cast_build_revision": 5}), ("Den", "Google Nest Mini", "")), (full([1]), ("", "", "")), (b"[]", ("", "", "")), (b"<html>", ("", "", ""))):
+            self.assertEqual(tuple(fingerprint.google_device("127.0.0.1", 1, ((web.server_port, False),)).values()), want)
     def test_vizio(self):
         """Only the model, firmware and serial number are read. An answer of another shape gives nothing."""
         body = [b""]
