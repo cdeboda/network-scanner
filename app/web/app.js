@@ -48,13 +48,14 @@ function say(text, kind = "ok", find) {
   if (kind === "ok") say.timer = setTimeout(() => box.hidden = true, $(".link", box) ? 12000 : 6000);
 }
 const tryDo = work => async (...args) => { try { await work(...args); } catch (e) { say(e.message, "error"); } };
-function ask(title, text, yes, no = "Cancel") {
+// Gives true for yes, false for no, null for Escape, and "other" for the extra button between them.
+function ask(title, text, yes, no = "Cancel", other = "") {
   const box = $("#ask");
   return new Promise(done => {
     const end = value => { box.close(); done(value); };
     box.oncancel = () => done(null);  // closed with Escape, so neither button
     box.replaceChildren(el("h2", {}, title), el("p", {}, text), el("div", { class: "buttons" },
-      el("button", { onclick: () => end(false) }, no), el("button", { class: "primary", onclick: () => end(true) }, yes)));
+      el("button", { onclick: () => end(false) }, no), other && el("button", { onclick: () => end("other") }, other), el("button", { class: "primary", onclick: () => end(true) }, yes)));
     box.showModal();
   });
 }
@@ -84,19 +85,27 @@ const plural = (n, one, many = one + "s") => `${n.toLocaleString()} ${n === 1 ? 
 const profile = () => S.profiles[S.settings.activeProfile] || Object.values(S.profiles)[0];
 const macText = prefix => (prefix.match(/.{1,2}/g) || []).join("-");
 async function copy(text, what) {
-  try { await navigator.clipboard.writeText(text); say(`Copied ${what}.`); }
-  catch { say("The browser did not allow copying.", "error"); }
+  try { await navigator.clipboard.writeText(text); say(`Copied ${what}.`); return true; }
+  catch { say("The browser did not allow copying.", "error"); return false; }
 }
 
 // An address in a table, with a copy icon that shows when it is pointed at. node is what to show, if not plain text.
-const SHEETS = () => {
+const icon = shape => {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  svg.setAttribute("viewBox", "0 0 12 12"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", "M4 4h7v7H4zM8 4V1H1v7h3");
+  svg.setAttribute("viewBox", "0 0 12 12"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", shape);
   svg.append(path);
   return svg;
 };
-const copyable = (text, node = text) => text && el("span", { class: "copyable" }, node,
-  el("button", { class: "copy", title: "Copy", "aria-label": `Copy ${text}`, onclick: e => { e.stopPropagation(); copy(text, text); } }, SHEETS()));
+const SHEETS = () => icon("M4 4h7v7H4zM8 4V1H1v7h3"), CHECK = () => icon("M1.5 6.5l3 3 6-7");
+const copyable = (text, node = text, title = "Copy") => text && el("span", { class: "copyable" }, node,
+  el("button", { class: "copy", title, "aria-label": `Copy ${text}`, onclick: async e => {
+    e.stopPropagation();
+    const button = e.currentTarget;
+    if (!await copy(text, text)) return;
+    button.replaceChildren(CHECK()); button.classList.add("done");  // the message can be behind a window
+    clearTimeout(button.timer);
+    button.timer = setTimeout(() => { button.replaceChildren(SHEETS()); button.classList.remove("done"); }, 1500);
+  } }, SHEETS()));
 
 /* ---------- getting started ---------- */
 // Shown until there is a saved scan, and then until the app is next opened, so the last steps can still be read.
@@ -343,8 +352,8 @@ async function follow(id) {
     if (r.state !== "running") {
       if (r.state === "error") say("The scan ended early: " + r.error, "error");
       await new Promise(d => setTimeout(d, 300));  // let the app save it
-      await openScan(id, true);
-      S.scans = (await api("/api/state")).scans;
+      try { await openScan(id, true); S.scans = (await api("/api/state")).scans; }
+      catch (e) { say(e.message, "error"); }  // Start scan must work again
       drawSetup();
       if (!$("#tab-free").hidden) await showFree().catch(() => {});
       break;
@@ -763,18 +772,37 @@ document.addEventListener("click", e => $$("details.menu[open]").forEach(d => { 
 /* ---------- one device ---------- */
 function showDevice(h, naming = false) {
   const box = $("#device");
-  const name = el("input", { type: "text", value: h.myName || "", maxlength: 100 }), note = el("textarea", { maxlength: 2000 });
+  const name = el("input", { type: "text", value: h.myName || "", maxlength: 100, autofocus: true }), note = el("textarea", { maxlength: 2000 });
   note.value = h.note || "";
-  const typed = () => JSON.stringify([name.value.trim(), note.value.trim()]), before = typed();
-  let saving = false;
+  const typed = () => JSON.stringify([name.value.trim(), note.value.trim()]);
+  let before = typed(), saving = false;
   const check = () => { save.disabled = saving || typed() === before; };  // gray until something changes
+  const store = async () => {
+    saving = true; check();  // holding Enter must not save twice
+    const sent = typed();
+    try { await api("/api/device", { id: h.id, name: name.value, note: note.value }); before = sent; } finally { saving = false; check(); }
+  };
+  // Whether the window may close. Asks first about a name or notes that are not saved.
+  const leave = async () => {
+    if (saving) return false;
+    if (typed() === before) return true;
+    const answer = await ask("Save your changes?", "The name or notes you typed are not saved.", "Save", "Keep editing", "Discard changes");
+    if (answer === true) { await store(); await reload(); say("Saved."); }
+    return !!answer;
+  };
+  const close = tryIn(box, async () => { if (await leave()) box.close(); });
+  box.oncancel = e => { if (e.target === box) { e.preventDefault(); close(); } };  // Escape
+  // A click outside the window closes it, but only when the button also went down there: selecting text can end outside.
+  const outside = e => {
+    const at = box.getBoundingClientRect();
+    return e.target === box && (e.clientX < at.left || e.clientX > at.right || e.clientY < at.top || e.clientY > at.bottom);
+  };
+  let pressedOutside = false;
+  box.onmousedown = e => { pressedOutside = outside(e); };
+  box.onclick = e => { if (pressedOutside && outside(e)) close(); pressedOutside = false; };
   const save = el("button", { class: "ready", disabled: true, onclick: tryIn(box, async () => {
     if (save.disabled) return;
-    saving = true; check();  // holding Enter must not save twice
-    try {
-      await api("/api/device", { id: h.id, name: name.value, note: note.value });
-      box.close(); await reload(); say("Saved.");
-    } finally { saving = false; check(); }
+    await store(); box.close(); await reload(); say("Saved.");
   }) }, "Save name and notes");
   // Enter saves from the name box. In the notes it starts a new line, so there it takes Ctrl+Enter.
   const saveOnEnter = e => { if (e.key === "Enter" && !e.isComposing && (e.target === name || e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); } };
@@ -786,8 +814,8 @@ function showDevice(h, naming = false) {
   note.oninput = check;
   name.oninput = () => { check(); if (use) use.hidden = name.value.trim() === offer; };
   name.oninput();
-  const facts = [["MAC address", h.mac || "Not available"], ["Manufacturer", h.vendor], ["Hostname", h.hostname && h.hostname + (h.nameSource ? ` (${h.nameSource})` : "")],
-    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", h.model], ["Firmware version", h.firmware], ["Serial number", h.serial], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
+  const facts = [["MAC address", copyable(h.mac) || "Not available"], ["Manufacturer", copyable(h.vendor)], ["Hostname", h.hostname && copyable(h.hostname, h.hostname + (h.nameSource ? ` (${h.nameSource})` : ""))],
+    ["Device type", h.type + (h.typeWhy ? ` (${h.typeWhy})` : "")], ["Model", copyable(h.model)], ["Firmware version", copyable(h.firmware)], ["Serial number", copyable(h.serial)], ["Static or DHCP", h.range], ["Since last scan", sinceLast(h)],
     ["Probably the same as", h.likely && el("span", {}, likelyText(h), el("div", { class: "muted" }, "Same name, a made-up MAC address on both, and never seen at the same time. This is a guess."))],
     ["Open ports", h.portNames || "None of the checked ports"], ["Page title", h.title], ["Web login name", h.realm], ["Web server", h.server],
     ["Certificate", h.cert], ["Service greeting", h.banner], ["PJLink", h.pjlink], ["Reported maker", h.maker], ["Announced name", h.announced], ["Announced services", h.services], ["Windows name", h.netbios],
@@ -799,31 +827,32 @@ function showDevice(h, naming = false) {
     if (!$("#tab-devices").hidden) await showDevices();
     if (!$("#tab-free").hidden) await showFree();
   };
-  fill(box, el("h2", {}, h.myName ? `${h.myName} (${h.ip})` : h.ip),
+  fill(box, el("div", { class: "device-top" }, el("h2", {}, copyable(h.ip, h.myName ? `${h.myName} (${h.ip})` : h.ip, "Copy the IP address")),
+      el("button", { type: "button", class: "plain", "aria-label": "Close", title: "Close", onclick: close }, "\u2715")),
     h.id && el("div", { class: "naming" }, el("label", { class: "field" }, "Custom name", name), use),
     h.id && el("label", { class: "field", style: "margin-top:8px" }, "My notes", note),
     h.id && el("div", { class: "row" }, save, !h.mac && el("span", { class: "muted" }, "No MAC address, so these stay with this IP address in this profile.")),
     el("dl", {}, facts.filter(f => f[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     el("div", { class: "buttons" },
       inScan && scan.meta.newest && el("button", { onclick: tryIn(box, async e => {
-        e.target.disabled = true; e.target.textContent = "Checking\u2026";
+        const button = e.target;
+        if (!await leave()) return;
+        button.disabled = name.disabled = note.disabled = true; button.textContent = "Checking\u2026";  // the window closes when it is done
         try {
           const r = await api("/api/scan/refresh", { id: scan.id, ip: h.ip });
           await reload(); box.close();
           if (r.answered) showDevice(scan.hosts.get(h.ip));
           say(r.answered ? `${h.ip} answered. Its details are up to date.` : `${h.ip} did not answer. Its earlier details were kept.`, r.answered ? "ok" : "error");
-        } finally { e.target.disabled = false; e.target.textContent = "Check again"; }
+        } finally { button.disabled = name.disabled = note.disabled = false; button.textContent = "Check again"; }
       }) }, "Check again"),
       !$("#tab-devices").hidden && el("button", { onclick: tryIn(box, async () => {
-        box.close();
         if (!await ask("Forget this device?", `${h.myName || h.ip}: its name, notes and dates will be removed. It comes back if a scan finds it again.`, "Forget", "Keep it")) return;
-        await api("/api/device/forget", { id: h.id }); await reload();
+        await api("/api/device/forget", { id: h.id }); box.close(); await reload();
       }) }, "Forget"),
-      scan?.state !== "running" && el("button", { onclick: () => { box.close(); makeRule(h, inScan && $("#tab-devices").hidden); } }, "Make a rule"),
-      h.mac && el("button", { onclick: () => { box.close(); correct(h); } }, "Set maker by MAC"),
-      h.mac && el("button", { onclick: () => copy(h.mac, "the MAC address") }, "Copy MAC"),
+      scan?.state !== "running" && el("button", { onclick: tryIn(box, async () => { if (await leave()) { box.close(); makeRule(h, inScan && $("#tab-devices").hidden); } }) }, "Make a rule"),
+      h.mac && el("button", { onclick: tryIn(box, async () => { if (await leave()) { box.close(); correct(h); } }) }, "Set maker by MAC"),
       h.web && el("button", { onclick: () => window.open(h.web, "_blank", "noopener,noreferrer") }, "Open web page"),
-      el("button", { class: "primary", onclick: () => box.close() }, "Close")));
+      el("button", { class: "primary", onclick: close }, "Close")));
   box.showModal();
   if (naming) name.focus();
 }
@@ -982,7 +1011,7 @@ function drawDevices() {
     ip: compact && d.ips.length > 1 ? el("td", { class: "num", title: d.ips.join("\n") }, copyable(d.ips[0]), el("span", { class: "muted" }, ` and ${d.ips.length - 1} more`)) : el("td", { class: "num" }, lines(...d.ips.map(ip => copyable(ip)))), mac: el("td", { class: "num" }, copyable(d.mac) || "Not available"),
     device: compact ? oneLine(d) : el("td", { class: "long" }, lines(...different(d.announced || d.hostname, d.model, d.type, d.vendor), d.likely && `Probably the same as ${likelyText(d)}`)),
     lastSeen: el("td", { class: "num", title: when(d.lastSeen) }, ago(d.lastSeen)), firstSeen: el("td", { class: "num", title: when(d.firstSeen) }, ago(d.firstSeen)),
-    note: el("td", { class: compact ? "long cut" : "long", title: compact && d.note }, d.note)
+    note: el("td", { class: compact ? "long cut" : "long typed", title: compact && d.note }, d.note)
   });
   box.replaceChildren(el("div", { class: "table-wrap pins" + (compact ? " compact" : "") }, el("table", {},
     el("thead", {}, el("tr", {}, cols.map(([k, label]) => el("th", { "aria-sort": key === k ? (dir > 0 ? "ascending" : "descending") : undefined },

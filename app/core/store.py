@@ -45,7 +45,7 @@ def read_json(path, fallback=None):
 def write_json(path, value):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     temp = path + ".tmp"
-    with open(temp, "w", encoding="utf-8") as handle:
+    with open(temp, "w", encoding="utf-8", errors="replace") as handle:  # half an emoji must not stop the saving
         json.dump(value, handle, indent=2, ensure_ascii=False)
     for wait in (0.1, 0.3, 0.6, 1, 1.5, 2, 0):  # OneDrive or a virus scanner can hold a file for a moment
         try:

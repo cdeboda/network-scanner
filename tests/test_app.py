@@ -3,7 +3,7 @@ import zlib, csv, hashlib, http.server, io, json, os, re, shutil, socket, struct
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "app")
 sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from unittest import mock
-from core import compare, devices, export, fingerprint, netutil as n, rules, scanner, vendors, workbook, free
+from core import compare, devices, export, fingerprint, netutil as n, rules, scanner, store, vendors, workbook, free
 from core.rules import Classifier
 from core.server import App, Handler, Server
 from core.store import Store, StoreError
@@ -373,6 +373,10 @@ class Compare(unittest.TestCase):
         r = rec([host("1.1.1.1", title="=cmd|' /C calc'!A0", hostname="a\x07b")])
         cell = [c for c in load_workbook(io.BytesIO(export.scan_xlsx(r)))["Devices"][2] if c.value and "cmd" in str(c.value)][0]
         self.assertEqual(cell.data_type, "s"); self.assertIn("'=cmd", export.scan_csv(r).decode("utf-8-sig"))
+    def test_note_lines(self):
+        r = rec([host("1.1.1.1", note="Line one\nLine two")])
+        cell = [c for c in load_workbook(io.BytesIO(export.scan_xlsx(r)))["Devices"][2] if "Line" in str(c.value)][0]
+        self.assertEqual((cell.value, cell.alignment.wrap_text), ("Line one\nLine two", True)); self.assertIn("Line one\nLine two", export.scan_csv(r).decode("utf-8-sig"))
     def test_bad_book(self):
         for data in (b"nope", b"PK\x03\x04junk"):
             with self.assertRaises(workbook.WorkbookError): workbook.read(data, "x")
@@ -451,6 +455,16 @@ class Damage(unittest.TestCase):
         h = Handler.__new__(Handler); h._allowed = lambda: True; h._send = mock.Mock(); h._guard(mock.Mock(side_effect=PermissionError(13, "in use", "/secret"))); self.assertEqual((h._send.call_args[1]["status"], "secret" in str(h._send.call_args)), (400, False))
     def test_delete_during_check(self):
         self.finish(0); self.app.refreshing = True; self.assertRaises(StoreError, self.app.delete_scan, "20261201-000000-001"); self.app.refreshing = False; self.app.delete_scan("20261201-000000-001"); self.assertEqual(self.app.store.scans(), [])
+
+    def test_half_emoji(self):
+        path = os.path.join(self.data, "x.json"); store.write_json(path, {"a": "b\ud83d"}); self.assertEqual(store.read_json(path), {"a": "b?"})
+    def test_scan_not_saved(self):
+        import types
+        def fail(record): raise ValueError("odd")
+        scan = types.SimpleNamespace(thread=threading.Thread(), hosts={"1": 1}, state="done", saved=False, notes=[], filed=threading.Event(), record=dict)
+        scan.thread.start()
+        with mock.patch.object(self.app.store, "save_scan", fail), mock.patch("sys.stderr", io.StringIO()): self.app.finish(scan)
+        self.assertIn("could not be saved", scan.notes[0]); self.assertTrue(scan.filed.is_set())
 
 class Installer(unittest.TestCase):
     def test_removes_read_only_folders(self):

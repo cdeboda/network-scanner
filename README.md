@@ -40,7 +40,7 @@ On your own network, addresses that stay silent are checked again automatically.
 
 Click a device for everything the scan learned about it. There you can give it a custom name and notes, or choose "Check again" to rescan only that device. If it does not answer, its earlier details are kept. Scans are saved automatically, and each one is compared with the last scan of the same range. In History you can add a short note to a saved scan, such as "after switch replacement", to tell it apart later.
 
-To copy an IP or MAC address from Scan or Devices, point at it and choose the copy icon.
+To copy an IP or MAC address from Scan or Devices, point at it and choose the copy icon. In a device window, this also works for the manufacturer, hostname, model, firmware version and serial number.
 
 "Since last scan" compares a scan with the one before it, of the same range:
 

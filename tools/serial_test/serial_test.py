@@ -1,4 +1,4 @@
-"""Asks a few devices for their serial number and saves what they answered, with private details masked.
+"""Asks a few devices for their serial number and model and saves what they answered, with private details masked.
 
 It only reads. It contacts only the addresses that are typed in, never signs in, never tries a password,
 and sends no command that changes a device. The answers a person sees on screen are not masked; the file is.
@@ -21,7 +21,7 @@ sys.path[:0] = [APP, os.path.join(APP, "lib")]
 from core import fingerprint as fp  # noqa: E402  (the same questions Network Scanner asks)
 from core import netutil, workbook  # noqa: E402
 
-VERSION = "1"
+VERSION = "2"
 MOST = 64
 WAIT = 2.0
 PORTS = {22: "SSH", 23: "Telnet", 80: "web", 443: "secure web", 631: "printing", 1515: "Samsung display control",
@@ -39,7 +39,7 @@ def shape(text):
 
 class Mask:
     def __init__(self, rows=()):
-        self.known, usual = {}, set()
+        self.known, self.models, usual = {}, set(), set()
         for row in rows:
             usual |= {row[k].lower() for k in ("maker", "model", "type") if row[k]}
         for row in rows:
@@ -49,6 +49,7 @@ class Mask:
                     self.known[value.lower()] = label or "<%s>" % shape(value)
             if row["mac"]:
                 self.mac(row["mac"])
+            self.model(row["model"])
         self._build()
 
     def mac(self, value):
@@ -60,6 +61,11 @@ class Mask:
         if value and len(value) >= 3:
             self.known[value.lower()] = label
             self._build()
+
+    def model(self, text, serials=()):
+        """The words of a model may be shown, though some look like a serial number. Long plain numbers may not."""
+        private = {part.lower() for serial in serials for part in re.findall(r"[A-Za-z0-9]+", serial)}
+        self.models |= {w.lower() for w in re.findall(r"[A-Za-z0-9]+", text) if not re.fullmatch(r"\d{7,}", w)} - private
 
     def _build(self):
         words = sorted(self.known, key=len, reverse=True)
@@ -83,6 +89,8 @@ class Mask:
                 return word
             if re.fullmatch(r"(?i)[0-9a-f]{12}", word):
                 return "[MAC]"
+            if word.lower() in self.models:
+                return word
             digits = sum(c.isdigit() for c in word)
             return "<%s>" % shape(word) if len(word) >= 6 and digits >= 3 else word
         text = re.sub(r"[A-Za-z0-9]+", token, text)
@@ -104,6 +112,44 @@ def compare(found, listed):
             return "same as the list after converting it (hexadecimal and decimal)"
     same = len(os.path.commonprefix([a, b]))
     return "DIFFERENT from the list (pattern there <%s>, first %d characters equal)" % (shape(b), same)
+
+
+def model_in(what, said):
+    """The model in an answer, or ""."""
+    said = str(said).strip()
+    if what.startswith("Crestron discovery"):
+        said = said.partition(" [")[0] if " [" in said else ""
+    elif what == "PJLink model":
+        said = said.partition("=")[2]
+    elif what == "Extron model (1I)":
+        said = re.sub(r"^Inf\w*\*", "", said)
+    elif what == "UPnP modelNumber":  # often only a version
+        said = said if re.search(r"[A-Za-z]", said) and re.search(r"\d", said) else ""
+    elif what != "UPnP modelName" and not what.endswith(" model"):
+        return ""
+    said = said.strip()
+    return "" if re.fullmatch(r"(?i)E\d\d|ERR\w|refused|\(no answer\)", said) else said
+
+
+def models(answers):
+    """Every model a device reported, once, with where it came from."""
+    found = {}
+    for what, said, _ in answers:
+        if value := model_in(what, said):
+            found.setdefault(value, "Crestron discovery" if what.startswith("Crestron") else what)
+    return found
+
+
+def compare_model(found, row):
+    """How a model that was found relates to the one in the list. The maker's name in front doesn't matter."""
+    maker = re.sub(r"[^A-Z0-9]", "", row.get("maker", "").upper())
+    a, b = (re.sub(r"[^A-Z0-9]", "", s.upper()) for s in (found, row.get("model", "")))
+    if not b:
+        return "the list has none"
+    a, b = (s[len(maker):] if maker and s.startswith(maker) and s != maker else s for s in (a, b))
+    if a == b:
+        return "same as the list"
+    return "similar to the list" if a and (a in b or b in a) else "DIFFERENT from the list"
 
 
 # ---- Questions. Each returns a list of (what, answer, serial number or "") ----
@@ -358,6 +404,8 @@ def report(results, mask, listed):
         lines.append("%2d. %s: %s" % (number, about(row, mask), "; ".join(dict.fromkeys(
             "<%s> from %s, %s" % (shape(serial), what, compare(serial, row.get("serial", ""))) for what, serial in serials))
             or ("no serial number" if answers or ports else "no answer at all")))
+        for value, what in models(answers).items():
+            lines.append("    Model %s from %s, %s" % (mask(value), what, compare_model(value, row)))
     for number, (row, ports, answers) in enumerate(results, 1):
         lines += ["", "DEVICE %d: %s" % (number, about(row, mask)),
                   "  Open: %s" % (", ".join("%d %s" % (p, PORTS[p]) for p in ports) or "none of the %d ports tried" % len(PORTS))]
@@ -439,7 +487,7 @@ def choose_devices(rows):
 
 def main():
     print("\nSerial number test\n==================\n")
-    print("Asks a few devices for their serial number. It only reads: it never signs in,")
+    print("Asks a few devices for their serial number and model. It only reads: it never signs in,")
     print("never tries a password and changes nothing.\n")
     rows = choose_list()
     by_ip = {r["ip"]: dict(r, listed=True) for r in reversed(rows) if r["ip"]}
@@ -460,9 +508,13 @@ def main():
                     if "Crestron discovery" in what and (mac := re.search(r"(?i)@E-([0-9a-f]{12})", said)):
                         mask.mac(mac.group(1))
                         mask._build()
-                serials = list(dict.fromkeys(s for _, _, s in answers if s))
+                serials, reported = list(dict.fromkeys(s for _, _, s in answers if s)), models(answers)
+                for value in reported:
+                    mask.model(value, serials)
                 print("; ".join("%s (%s)" % (s, compare(s, row.get("serial", ""))) for s in serials)
                       or ("no serial number" if answers or ports else "no answer"))
+                for value in reported:
+                    print("       model %s (%s)" % (value, compare_model(value, row)))
         except KeyboardInterrupt:
             print("stopped")
         if input("\n   Ask more devices? Type y and press Enter, or just press Enter to finish. > ").strip().lower() not in ("y", "yes"):

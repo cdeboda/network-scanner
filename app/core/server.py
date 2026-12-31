@@ -253,10 +253,13 @@ class App:
                 self.store.save_scan(record)
                 scan.saved = True
                 self.devices.add(record)
-        except OSError as error:
+        except Exception as error:  # whatever went wrong, the results are still on screen and must say so
+            if not isinstance(error, OSError):
+                traceback.print_exc(file=sys.stderr)
             scan.notes.append(("This scan is saved, but the list of devices could not be updated: %s" if scan.saved else
                                "This scan could not be saved in the data folder: %s")
-                              % ("another program, such as OneDrive, is using a file there" if isinstance(error, PermissionError) else error))
+                              % ("another program, such as OneDrive, is using a file there" if isinstance(error, PermissionError) else
+                                 error if isinstance(error, OSError) else "%s: %s" % (type(error).__name__, error)))
         finally:
             scan.filed.set()
 
@@ -600,6 +603,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(raw or b"{}")
             assert isinstance(body, dict)
+            # A browser can cut an emoji in half, and that half can't be written to a file.
+            body = json.loads(json.dumps(body, ensure_ascii=False).encode("utf-8", "replace"))
         except (ValueError, AssertionError):
             raise StoreError("The app received a request it could not read.")
         if path == "/api/open-data":

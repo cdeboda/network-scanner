@@ -1,6 +1,6 @@
 """Try "Install update" on a pretend install, on Windows. Standard library only. Nothing goes online.
 
-    python tools/update_check.py --zip FULL_ZIP [--jobs 4]
+    python tools/update_check.py --zip FULL_ZIP [--jobs 6]
 
 FULL_ZIP is the full zip made by build.py. It is extracted to a temporary folder with an empty data folder, and
 started with the launcher. In that copy only, the function that asks GitHub reads made-up releases from a folder
@@ -224,7 +224,7 @@ def leftovers():
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--zip", type=Path, required=True, help="the full zip")
-    options.add_argument("--jobs", type=int, default=4, help="how many cases run side by side")
+    options.add_argument("--jobs", type=int, default=6, help="how many cases run side by side")
     chosen = options.parse_args()
     need(sys.platform == "win32", "This needs Windows")
     with zipfile.ZipFile(chosen.zip) as archive:

@@ -15,7 +15,7 @@ COLUMNS = (("ip", "IP"), ("myName", "Custom Name"), ("mac", "MAC Address"), ("ve
 
 def _cell_text(value):
     text = "" if value is None else str(value)
-    return "".join(c for c in text if c >= " " or c == "\t")
+    return "".join(c for c in text if c >= " " or c in "\t\n")
 
 
 def _csv(columns, rows):
@@ -34,7 +34,7 @@ def scan_csv(record):
 
 
 def _sheet(book, title, headers, rows, first):
-    from openpyxl.styles import Font, PatternFill
+    from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
     sheet = book.active if first else book.create_sheet()
     sheet.title = title
@@ -47,11 +47,14 @@ def _sheet(book, title, headers, rows, first):
             elif value not in (None, ""):
                 cell.value = _cell_text(value)
                 cell.data_type = "s"  # never a formula
+        if any("\n" in str(value) for value in row):  # typed line breaks only show in a cell that wraps
+            for cell in sheet[number]:
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
     for cell in sheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="1F4E79")
     for column in range(1, len(headers) + 1):
-        width = max([len(str(headers[column - 1]))] + [len(str(r[column - 1] or "")) for r in rows])
+        width = max([len(str(headers[column - 1]))] + [len(line) for r in rows for line in str(r[column - 1] or "").split("\n")])
         sheet.column_dimensions[get_column_letter(column)].width = min(60, width + 3)
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions

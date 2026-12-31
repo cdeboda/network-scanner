@@ -67,6 +67,10 @@ def mdc(k):
         r=bytes((0xff,1,len(v)+2,0x41,d[1]))+v; k.sendall(b'\xaa'+r+bytes((sum(r)%256,)))
 tcp(B+'18',1515,mdc); tcp(B+'19',1515,lambda k:(k.sendall(b'MDCSTART<<TLS>>'),k.recv(9)))
 web(B+'20',80,{'/':(200,'<title>Cisco Systems, Inc. IP Phone</title>'),'/DeviceInformationX':(200,'<x><MACAddress>AABBCCDDEEFF</MACAddress><HostName>SEPAABBCCDDEEFF</HostName><serialNumber>FCH1234ABCD</serialNumber></x>')})
+# A TV whose model looks like a serial number, and one that wrongly gives its serial number as the model.
+web(B+'23',8001,{'/api/v2/':(200,'{"device":{"name":"[TV] Room 204","modelName":"UN99ZZ123DEMOX"}}')})
+web(B+'23',80,{'/':(200,'<title>UN99ZZ123DEMOX 0DEMO1234567X</title>')})
+web(B+'24',8001,{'/api/v2/':(200,'{"device":{"name":"x","modelName":"0DEMO7654321Y"}}')})
 if not os.path.exists(CERT+'test-cert.pem'): print('No tests/test-cert.pem and test-key.pem, so .21 has no secure page. Make them with openssl.')
 else: web(B+'21',443,{'/':(302,'/login'),'/login':(200,'<title>ScreenBeam Room 204</title><td>Serial Number</td><td>SB99887766</td> 10.1.2.3')},tls=True)
 def silent(k): k.recv(9); time.sleep(20)

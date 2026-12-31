@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.25.2 - 2026-12-31
+- **Changed:** In a device window, point at the IP address, MAC address, manufacturer, hostname, model, firmware version or serial number to copy it. These replace the Copy MAC button.
+- **Changed:** A device window also closes with the X at its top right or a click outside it. If you typed a name or notes and did not save them, every way of leaving the window asks whether to save or discard them.
+- **Changed:** The My notes box in a device window grows with your notes.
+- **Changed:** A copy icon shows a check mark for a moment after it copied.
+- **Changed:** My notes on Devices shows the line breaks you typed. The compact view keeps one line per device.
+- **Fixed:** Excel and CSV exports keep the line breaks in My notes.
+- **Fixed:** A name or note with half an emoji in it no longer stops device names, notes and dates from being saved.
+- **Fixed:** If a scan can't be saved for any reason, its results say so.
+
 ## 1.25.1 - 2026-12-30
 - **Changed:** When a copy made with Git can't update itself, About says so and how to change that.
 - **Changed:** Apple TV, HomePod, Roku TV, TP-Link switches and access points, and Shark and Ninja appliances have their own device types.

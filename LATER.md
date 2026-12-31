@@ -12,3 +12,4 @@ Nothing here is started until it is asked for.
    - Samsung displays: the display control port, 1515.
    - Cisco desk phones: their own web page.
    - Printers of more makers. The app asks them since 1.24.0, but only one HP was tried.
+4. **Serial numbers in Compare with list:** Offer the serial number a scan found where the list has none, and point out one that differs from the list. Wait for the results of item 3.
